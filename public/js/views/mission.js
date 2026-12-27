@@ -46,7 +46,7 @@ function checksNotice(mission) {
     key: 'checks',
     title: html`Lệnh kiểm tra của dự án báo lỗi: <code>${bad.command}</code> ${bad.timedOut ? '(quá 5 phút nên đã dừng)' : `(mã ${bad.code})`}`,
     text: bad.output ? html`<details class="more" data-key="checks-out"><summary>${icon('chevron', 's')}Xem lệnh in ra gì</summary><pre class="out">${bad.output}</pre></details>` : '',
-    actions: html`${isOpenMission(mission) ? button('Giao đội sửa cho qua', 'fix-checks', { data: { mission: mission.id }, busyKey: `followup:${mission.id}`, title: 'Gửi những gì lệnh in ra cho đội như một yêu cầu thêm' }) : ''}${button('Chạy lại lệnh', 'verify-mission', { kind: 'ghost', iconName: 'retry', data: { mission: mission.id }, busyKey: `verify:${mission.id}` })}`,
+    actions: html`${isOpenMission(mission) ? button('Giao đội sửa cho qua', 'fix-checks', { data: { mission: mission.id }, busyKey: `followup:${mission.id}`, title: 'Gửi những gì lệnh in ra cho đội như một yêu cầu thêm' }) : ''}${isClosed(mission) ? '' : button('Chạy lại lệnh', 'verify-mission', { kind: 'ghost', iconName: 'retry', data: { mission: mission.id }, busyKey: `verify:${mission.id}` })}`,
   });
 }
 

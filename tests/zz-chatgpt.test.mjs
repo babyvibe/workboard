@@ -74,7 +74,7 @@ test('a second ChatGPT account signs in through Codex, shares the setup, and is 
   const open = pending.providers.chatgpt.pending[0].open;
   const res = await fetch(`${ctx.app.url}${open}`, { redirect: 'manual' });
   assert.equal(res.status, 302);
-  const snap = await ctx.until((s) => (s.providers.chatgpt.accounts.find((a) => a.id === started.id)?.trial ? s : null), 'the trial on the second account', 30_000);
+  const snap = await ctx.until((s) => (s.providers.chatgpt.accounts.find((a) => a.id === started.id)?.trial ? s : null), 'the trial on the second account');
   second = started.id;
   const [machine, hai] = snap.providers.chatgpt.accounts;
   assert.deepEqual([machine.name, hai.name], ['Tài khoản 1', 'Tài khoản 2']);
@@ -136,7 +136,7 @@ test('an account whose sign-in is gone is not chosen, and signing in again resto
 
   const started = await ctx.api('POST', '/api/chatgpt/accounts', { account: second });
   assert.equal(started.id, second);
-  const snap = await ctx.until((s) => (s.providers.chatgpt.accounts.find((a) => a.id === second)?.signedIn === true ? s : null), 'the account to sign in again', 20_000);
+  const snap = await ctx.until((s) => (s.providers.chatgpt.accounts.find((a) => a.id === second)?.signedIn === true ? s : null), 'the account to sign in again');
   assert.equal(snap.providers.chatgpt.accounts.find((a) => a.id === second).signedIn, true);
   await use(second);
   assert.equal((await ctx.snapshot()).providers.chatgpt.active, second);

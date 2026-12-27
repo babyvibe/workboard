@@ -300,7 +300,7 @@ test('work given before anybody is connected says so, leads to where one connect
   }
 
   await take(true, 'claude');
-  const done = await ctx.until((s) => [one, team].every((m) => missionIn(s, m.id).status === 'review') && s, 'both to go on without being asked', 25_000);
+  const done = await ctx.until((s) => [one, team].every((m) => missionIn(s, m.id).status === 'review') && s, 'both to go on without being asked');
   drawAll(done);
   await take(true, 'google', 'chatgpt', 'deepseek');
   for (const m of [one, team]) await ctx.api('POST', `/api/missions/${m.id}/discard`);
@@ -344,6 +344,28 @@ test('the leader waits for a yes: it can be given wherever the mission is shown'
   assert.equal(missionIn(done, id).verdict.verdict, 'pass');
   drawAll(done);
   assert.doesNotMatch(draw(at), /data-action="permission"/);
+});
+
+test('what became of a finished mission waits for nobody, and a task whose run the board no longer keeps is simply done', () => {
+  const at = new Date().toISOString();
+  const project = { id: 'ws_old', name: 'Việc cũ', path: 'C:/cu', settings: {}, createdAt: at };
+  const line = { id: 'th_old', workspaceId: project.id, title: 'Luồng cũ', createdAt: at };
+  const mission = { id: 'm_old', workspaceId: project.id, threadId: line.id, title: 'Nhiệm vụ cũ', goal: 'Làm', status: 'done', createdAt: at, updatedAt: at };
+  const task = { missionId: mission.id, workspaceId: project.id, brief: '', deps: [], files: [], runIds: ['run_gone'], lastRunId: 'run_gone', createdAt: at, updatedAt: at };
+  state.workspaces.set(project.id, project);
+  state.threads.set(line.id, line);
+  state.missions.set(mission.id, mission);
+  state.tasks.set('t_done', { ...task, id: 't_done', title: 'Phần xong', status: 'done', order: 0 });
+  state.tasks.set('t_stuck', { ...task, id: 't_stuck', title: 'Phần bị chặn', status: 'blocked', needs: { type: 'blocked', text: 'Vướng' }, order: 1 });
+  // On the project and on its line.
+  const signs = () => [...draw(`#/w/${project.id}`).matchAll(/class="lv-sign tone-warn" title="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(signs(), []);
+  has(draw(`#/w/${project.id}/m/${mission.id}`, { view: 'board' }), /Đã xong/, 'a task without its run');
+  assert.doesNotMatch(draw(`#/w/${project.id}/m/${mission.id}`, { view: 'board' }), /0 token/);
+  // The same while the mission is still open: there it is the user's turn.
+  state.missions.set(mission.id, { ...mission, status: 'attention' });
+  assert.deepEqual(signs(), ['1 việc cần bạn', '1 việc cần bạn']);
+  for (const [kind, ids] of Object.entries({ workspaces: [project.id], threads: [line.id], missions: [mission.id], tasks: ['t_done', 't_stuck'] })) for (const id of ids) state[kind].delete(id);
 });
 
 test('the picture on the overview fades what does not belong to the pointer, only when there is something that does', () => {

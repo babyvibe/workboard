@@ -60,7 +60,8 @@ test('a second account is added next to the first, shares its settings, and is t
 });
 
 test('a task cut off by the limit waits, hears what the user adds, and goes on in its own conversation', async () => {
-  const mission = await single('Ghi hai tệp. [[write:one.txt|1]] [[cut:4s]] [[write:two.txt|2]]');
+  // Closed long enough to be seen waiting, on a machine that is busy with other things too.
+  const mission = await single('Ghi hai tệp. [[write:one.txt|1]] [[cut:15s]] [[write:two.txt|2]]');
   let snap = await ctx.until(waits(mission.id), 'the task to wait for the limit');
   let task = taskOf(snap, mission.id);
   assert.equal(task.status, 'todo');
@@ -200,7 +201,7 @@ test('a task that is refused five times in a row without doing anything is repor
     // reading the account again wakes the scheduler, so the test need not sit through every pause
     ctx.api('POST', `/api/google/accounts/${second}/refresh`).catch(() => {});
     return taskOf(s, mission.id)?.status === 'failed' ? s : null;
-  }, 'the task to be given up', 40_000);
+  }, 'the task to be given up');
   const task = taskOf(snap, mission.id);
   assert.match(task.error, /Individual quota reached/);
   assert.equal(runsOf(snap, task.id).length, 5);

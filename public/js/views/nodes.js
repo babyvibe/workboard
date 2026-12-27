@@ -4,7 +4,7 @@
 import { cls, html, raw } from '../dom.js';
 import { PROVIDER, TASK_STATUS, TIER, commandOf, fmtAgo, fmtDuration, fmtWhen, modelLabel, plainText, short, splitAssign } from '../format.js';
 import { glyph, icon } from '../icons.js';
-import { isClosed, isLive, leaderAsks, liveRuns, missionHash, missionsOf, missionsOfThread, outcome, runsOfMission, state, tasksOf, threadActivity, threadHash, threadsOf, ui, waitsFor } from '../store.js';
+import { OPEN_MISSION, isClosed, isLive, leaderAsks, liveRuns, missionHash, missionsOf, missionsOfThread, outcome, runsOfMission, state, tasksOf, threadActivity, threadHash, threadsOf, ui, waitsFor } from '../store.js';
 import { actButton, missionActs } from './acts.js';
 import { IN_LINE, badge, button, currentRun, elapsed, mark, missionLine, missionMark, missionState, taskLine } from './parts.js';
 
@@ -354,7 +354,7 @@ export const emptyBox = ({ project, n, open }) => html`<button type="button" cla
 function going(missions) {
   const ids = new Set(missions.map((m) => m.id));
   const runs = liveRuns().filter((r) => ids.has(r.missionId));
-  const asks = runs.filter((r) => r.pendingPermission).length + missions.reduce((n, m) => n + tasksOf(m.id).filter((t) => ['blocked', 'failed', 'review'].includes(t.status)).length + (m.status === 'review' || (m.status === 'draft' && !m.planWait) ? 1 : 0), 0);
+  const asks = runs.filter((r) => r.pendingPermission).length + missions.filter(OPEN_MISSION).reduce((n, m) => n + tasksOf(m.id).filter((t) => ['blocked', 'failed', 'review'].includes(t.status)).length + (m.status === 'review' || (m.status === 'draft' && !m.planWait) ? 1 : 0), 0);
   const busy = runs.filter((r) => !r.pendingPermission).length;
   return html`${asks ? html`<span class="lv-sign tone-warn" title="${asks} việc cần bạn">${icon('bang', 's')}${asks}</span>` : ''}${busy ? html`<span class="lv-sign" title="${busy} agent đang chạy">${icon('spinner', 's')}${busy}</span>` : ''}`;
 }

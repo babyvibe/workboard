@@ -456,7 +456,8 @@ export function otherAccounts(on) {
   return (state.providers?.[on.provider]?.accounts || []).filter((a) => !a.active && a.signedIn && a.trial?.ok !== false && !a.limited?.[group]);
 }
 
-const OPEN_MISSION = (m) => !['discarded', 'done'].includes(m.status) && !m.redoing;
+/** Still something to do or to decide in it. One that is over waits for nobody, whatever became of its tasks. */
+export const OPEN_MISSION = (m) => !['discarded', 'done'].includes(m.status) && !m.redoing;
 
 /** Closed for good: merged, kept on its branch, or given up. What it was asked can only be given again as a new mission. */
 export const isClosed = (mission) => Boolean(mission.worktree?.removed) || mission.status === 'discarded';

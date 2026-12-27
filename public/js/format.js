@@ -127,8 +127,8 @@ const tenth = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 export const num = (n) => whole.format(Math.round(n));
 /** 14,2 */
 export const one = (n) => tenth.format(n);
-/** 38,4 triệu, 320 nghìn, 9.100 */
-export const compact = (n) => (n >= 1e6 ? `${one(n / 1e6)} triệu` : n >= 1e4 ? `${num(n / 1e3)} nghìn` : num(n));
+/** 4,2 tỷ, 38,4 triệu, 320 nghìn, 9.100 */
+export const compact = (n) => (n >= 1e9 ? `${one(n / 1e9)} tỷ` : n >= 1e6 ? `${one(n / 1e6)} triệu` : n >= 1e4 ? `${num(n / 1e3)} nghìn` : num(n));
 /** 24/12 */
 export const fmtDay = (t) => `${new Date(t).getDate()}/${new Date(t).getMonth() + 1}`;
 export const fmtSeconds = (t) => new Date(t).toLocaleTimeString('vi-VN');

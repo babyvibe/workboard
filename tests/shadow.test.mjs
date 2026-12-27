@@ -41,7 +41,7 @@ test('in a folder without git, tasks on different files run side by side on bran
   const mission = await ctx.api('POST', '/api/missions', { workspaceId: workspace.id, mode: 'plan', goal: `Hai việc\n${plan(tasks)}` });
   await ctx.until((snap) => runningCount(snap, mission.id) === 2, 'both tasks at work at the same time');
   write(dir, 'mine.txt', 'của tôi\n');
-  const done = await ctx.until((snap) => (missionOf(snap, mission.id)?.status === 'done' ? missionOf(snap, mission.id) : null), 'the hand-over', 30_000);
+  const done = await ctx.until((snap) => (missionOf(snap, mission.id)?.status === 'done' ? missionOf(snap, mission.id) : null), 'the hand-over');
 
   assert.equal(read(dir, 'a.txt'), 'A');
   assert.equal(read(dir, 'b.txt'), 'B');
@@ -58,7 +58,7 @@ test('in a folder without git, tasks on different files run side by side on bran
   // A change asked for later reopens the mission and hands over again.
   const taskA = taskOf(await ctx.snapshot(), mission.id, 'a');
   await ctx.api('POST', `/api/missions/${mission.id}/followup`, { text: 'Đổi A [[write:a.txt|A2]]', target: taskA.id });
-  await ctx.until((snap) => missionOf(snap, mission.id)?.worktree?.delivered?.count === 2 && missionOf(snap, mission.id).status === 'done', 'the second hand-over', 30_000);
+  await ctx.until((snap) => missionOf(snap, mission.id)?.worktree?.delivered?.count === 2 && missionOf(snap, mission.id).status === 'done', 'the second hand-over');
   assert.equal(read(dir, 'a.txt'), 'A2');
   assert.equal(read(dir, 'b.txt'), 'B');
 
@@ -89,7 +89,7 @@ test('a mission that works in the folder itself still runs tasks on different fi
   // The plan already puts it after the others; failing that, the folder would hold it back.
   assert.ok((c.deps || []).length || /chưa khai báo tệp/.test(c.wait || ''), 'a task that named no files runs on its own');
 
-  await ctx.until((snap) => missionOf(snap, mission.id)?.status === 'done', 'the mission', 30_000);
+  await ctx.until((snap) => missionOf(snap, mission.id)?.status === 'done', 'the mission');
   assert.equal(read(dir, 'a.txt'), 'A', 'an edit to a file another running task holds is refused');
   assert.match(taskOf(await ctx.snapshot(), mission.id, 'b').result, /Không được ghi a\.txt/);
   assert.equal(read(dir, 'b.txt'), 'B');

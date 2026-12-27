@@ -373,7 +373,9 @@ export function taskLine(task, mission) {
     }
     case 'done': {
       const stat = task.diffStat;
-      return { text: `${elapsed(run)} · ${fmtTokens(usageTotal(run?.usage))} token`, side: stat?.files ? (stat.added === null ? `${stat.files} tệp` : `+${stat.added} −${stat.removed}`) : '', tone: 'muted' };
+      // The board keeps the last 800 runs: an older task is done without a time or a price.
+      const used = usageTotal(run?.usage);
+      return { text: [elapsed(run), used ? `${fmtTokens(used)} token` : ''].filter(Boolean).join(' · ') || 'Đã xong', side: stat?.files ? (stat.added === null ? `${stat.files} tệp` : `+${stat.added} −${stat.removed}`) : '', tone: 'muted' };
     }
     case 'failed':
       return { text: task.error || 'Thất bại', side: '', tone: 'bad' };

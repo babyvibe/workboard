@@ -59,7 +59,7 @@ test('a message to the leader while the team works re-coordinates it', async () 
   const sent = await ctx.api('POST', `/api/missions/${mission.id}/followup`, { text: `API trả về mảng, và dùng dấu phẩy <<followup>>${JSON.stringify(answer)}<<end>>` });
   assert.equal(sent.status, 'running', 'the mission keeps running while the leader reads the message');
 
-  const snap = await ctx.until(missionIs(mission.id, 'review'), 'mission finished after the briefing', 40_000);
+  const snap = await ctx.until(missionIs(mission.id, 'review'), 'mission finished after the briefing');
   const done = missionOf(snap, mission.id);
   const [a, b, c, d, e] = tasksOf(snap, mission.id);
   assert.deepEqual([a.status, b.status, c.status, d.status, e.status], ['done', 'done', 'skipped', 'skipped', 'done']);
@@ -112,7 +112,7 @@ test('a message that lands just as the agent finishes starts one more turn, and 
     return t?.status === 'running' && s.runs.some((r) => r.id === t.lastRunId && r.files?.length) ? s : null;
   }, 'task has written its file and is finishing');
   await ctx.api('POST', `/api/missions/${mission.id}/followup`, { text: 'Thêm tệp nữa [[write:late2.txt|2]]' });
-  const snap = await ctx.until(missionIs(mission.id, 'review'), 'run with a late message finished', 12_000);
+  const snap = await ctx.until(missionIs(mission.id, 'review'), 'run with a late message finished');
   const [task] = tasksOf(snap, mission.id);
   const [run] = runsOf(snap, mission.id);
   assert.equal(runsOf(snap, mission.id).length, 1, 'still one run');
@@ -135,7 +135,7 @@ test('a message that arrives while the leader is checking is held, then applied 
   const held = tasksOf(await ctx.snapshot(), mission.id)[0];
   assert.match(held.queuedFix, /Thêm tệp thứ hai/, 'not refused, and not lost');
 
-  const snap = await ctx.until(missionIs(mission.id, 'review'), 'mission finished with the held message applied', 20_000);
+  const snap = await ctx.until(missionIs(mission.id, 'review'), 'mission finished with the held message applied');
   const done = tasksOf(snap, mission.id)[0];
   assert.deepEqual(runsOf(snap, mission.id).map((r) => r.kind), ['task', 'check', 'task', 'check']);
   assert.equal(done.merged, true);
@@ -278,7 +278,7 @@ test("the project's own checks run on the result, and a failure goes back to the
 
   // fails with the leader reviewing: the leader is told the outcome and sends the work back until it passes
   const fixed = await give(`Thiếu rồi được sửa ${plan([{ key: 'a', title: 'Tạo tệp khác', role: 'build', tier: 'light', brief: 'Tạo. [[write:other.txt|x]]', files: ['other.txt'], dependsOn: [] }])}`, { review: 'mission' });
-  snap = await ctx.until(missionIs(fixed.id, 'review'), 'mission fixed after a failed check', 25_000);
+  snap = await ctx.until(missionIs(fixed.id, 'review'), 'mission fixed after a failed check');
   done = missionOf(snap, fixed.id);
   assert.deepEqual(runsOf(snap, fixed.id).map((r) => r.kind), ['plan', 'task', 'final', 'task', 'final']);
   assert.equal(done.checks.ok, true, 'run again after the fix');

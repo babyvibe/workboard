@@ -371,10 +371,12 @@
   font-size: 18px;
   line-height: 28px;
   font-weight: 600;
-  white-space: nowrap;
 }
+/* The second of two figures goes below the first when they do not fit beside each other. */
 .facts dd > .muted {
+  display: inline-block;
   font-weight: 400;
+  white-space: nowrap;
 }
 .days {
   margin-top: 20px;

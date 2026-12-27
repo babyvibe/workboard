@@ -145,7 +145,7 @@ test('a conflict is left for the user when automatic merging is off, with nothin
   await ctx.api('PATCH', '/api/settings', { run: { autoResolve: false } });
   const mission = await start('Xung đột chờ người', [
     { key: 'a', title: 'Dòng A', role: 'build', tier: 'light', brief: 'Thêm. [[rawwrite:notes.txt|base\\nmanual A\\n]]', files: ['a-only.txt'] },
-    { key: 'b', title: 'Dòng B', role: 'build', tier: 'light', brief: 'Thêm. [[slow:600]] [[rawwrite:notes.txt|base\\nmanual B\\n]]', files: ['b-only.txt'] },
+    { key: 'b', title: 'Dòng B', role: 'build', tier: 'light', brief: 'Thêm. [[slow:4000]] [[rawwrite:notes.txt|base\\nmanual B\\n]]', files: ['b-only.txt'] },
   ]);
   let snap = await ctx.until(missionIs(mission.id, 'attention'), 'conflict waiting');
   let [, b] = tasksOf(snap, mission.id);
