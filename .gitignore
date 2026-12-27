@@ -1,0 +1,19 @@
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+
+# Made on each machine by scripts/shortcuts.mjs, with that machine's own paths
+Workboard.vbs
+
+# Personal settings of tools
+.claude/
+.vscode/
+.idea/
+.env
+.env.*
+!.env.example
+
+# The data of a board, should WORKBOARD_HOME ever point in here: projects, conversations, sign-ins
+/.workboard*/
+/data/

@@ -1,0 +1,281 @@
+/* The other ways to look at a mission: its tasks in columns, what happened in order, and the report. */
+
+/* -------- the tasks in columns; one list, with what needs the user on top, where four do not fit */
+.kb {
+  --node: var(--surface);
+  --node-line: var(--line-strong);
+  --node-shadow: 0 1px 2px rgb(24 24 24 / 0.05);
+  --up: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 320px));
+  align-items: start;
+  gap: 16px;
+}
+[data-theme='dark'] .kb {
+  --node: #141724;
+  --node-line: rgb(160 180 220 / 0.2);
+  --node-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset;
+}
+.kb-col {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.kb-col > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 0 4px;
+}
+.kb-col h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.kb-col > ul {
+  display: grid;
+  gap: 12px;
+}
+.kb-col > ul > li {
+  min-width: 0;
+}
+.kb .tc {
+  min-height: 114px;
+}
+/* Here a card grows with what is in it. */
+:is(.kb, .tree) :is(.tc-open, .te-open) {
+  flex: 1 0 auto;
+}
+/* The three dots bring their menu along here, and stand in the same corner. */
+:is(.kb, .tree-wrap) :is(.tc, .mf-head) > .pop-wrap {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  right: 4px;
+}
+.tree-wrap .mf-head > .pop-wrap {
+  top: 16px;
+  right: 8px;
+}
+:is(.kb, .tree-wrap) :is(.tc-more, .mf-more) {
+  position: static;
+}
+:is(.kb, .tree-wrap) :is(.tc, .mf-head) > .pop-wrap:has(> .open) {
+  /* Over what stands at the foot of the page. */
+  z-index: 7;
+}
+.kb-none {
+  display: grid;
+  place-items: center;
+  min-height: 114px;
+  padding: 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+}
+@container page (max-width: 1039px) {
+  .kb {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .kb-col > ul {
+    grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  }
+  .kb-col.none {
+    display: none;
+  }
+  .kb-needs {
+    order: -2;
+  }
+  .kb-running {
+    order: -1;
+  }
+}
+
+/* -------- what happened, newest first, along one line */
+.feed {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  max-width: 768px;
+  margin-inline: auto;
+}
+.feed h2 {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.feed li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 6px 0;
+}
+.feed li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 42px;
+  bottom: -2px;
+  left: 15.5px;
+  width: 1px;
+  background: var(--line-strong);
+}
+.feed li > div {
+  flex: 1 1 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding-top: 6px;
+}
+.feed li > time {
+  flex: none;
+  padding-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.feed-text {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+button.feed-text:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.feed > .btn {
+  justify-self: start;
+}
+
+/* -------- the report */
+.report {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  width: 100%;
+  max-width: 768px;
+  margin-inline: auto;
+}
+.report-main,
+.report-side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.report .block {
+  scroll-margin-top: 16px;
+}
+.report-sum > .facts {
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+}
+.report-where {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.report .detail-spend {
+  justify-items: start;
+}
+.report-side .rich {
+  overflow-wrap: anywhere;
+}
+.report-side .block > * + p,
+.report-side .block > * + .points {
+  margin-top: 8px;
+}
+@container page (min-width: 1080px) {
+  .report {
+    grid-template-columns: minmax(0, 768px) minmax(280px, 1fr);
+    max-width: 1144px;
+  }
+  .report-sum {
+    grid-column: 1 / -1;
+  }
+}
+.report-tasks {
+  display: grid;
+  margin: -8px 0;
+}
+.report-task + .report-task {
+  border-top: 1px solid var(--line);
+}
+.report-task > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.report-task > summary > .clip {
+  flex: 1 1 0;
+  font-weight: 500;
+}
+.report-task > summary > .icon {
+  color: var(--muted);
+  transition: rotate 0.15s;
+}
+.report-task[open] > summary > .icon {
+  rotate: 90deg;
+}
+.report-body {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 16px 24px;
+}
+.report-body > p > .btn {
+  margin-left: -12px;
+}
+.report-body code {
+  overflow-wrap: anywhere;
+}
+/* Each round in which the leader read a piece of work; a command of the project and how it ended. */
+.reviews {
+  display: grid;
+  gap: 12px;
+}
+.reviews > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.reviews > li > div {
+  flex: 1 1 0;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.reviews b {
+  font-weight: 500;
+}
+.review-fix {
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+}
+/* What the user asked for on the way. */
+.said {
+  display: grid;
+  gap: 16px;
+}
+.said > li {
+  display: grid;
+  gap: 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+}
+.said p {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+@container page (max-width: 640px) {
+  .report-task > summary > .who {
+    display: none;
+  }
+  .report-body {
+    padding-left: 0;
+  }
+}

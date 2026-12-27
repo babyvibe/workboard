@@ -1,0 +1,844 @@
+/* The frame: the sidebar, the bar on top, dialogs, side panels and toasts. */
+#app {
+  height: 100%;
+}
+.boot {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.frame {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr);
+  height: 100dvh;
+  transition: grid-template-columns 0.2s ease-in-out;
+}
+.body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.main {
+  flex: 1 1 0;
+  display: flex;
+  min-height: 0;
+}
+.content {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  container: page / inline-size;
+}
+
+/* -------- sidebar */
+.side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  overflow: hidden;
+}
+[data-theme='dark'] .side {
+  box-shadow: inset -1px 0 0 var(--line);
+}
+.side-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+  padding: 0 12px 0 20px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+}
+.brand-sign {
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+  border-radius: 7px;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.side-list {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 12px 12px;
+}
+.side-foot {
+  flex: none;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+.side-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  padding: 0 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.side-list > .side-title {
+  margin-top: 12px;
+}
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--r);
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+.side-item > .clip {
+  flex: 1 1 0;
+}
+.side-item:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.side-item.on {
+  background: var(--fill);
+  color: var(--fg);
+  font-weight: 500;
+}
+.side-item.within {
+  color: var(--fg);
+  font-weight: 500;
+}
+.side-project + .side-project,
+.side-item + .side-item {
+  margin-top: 2px;
+}
+.side-count {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.side-count.tone-warn {
+  color: var(--warn);
+}
+.initials {
+  display: none;
+}
+.side-lines {
+  margin: 2px 0 8px;
+  padding-left: 8px;
+}
+.side-line {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding-right: 8px;
+  border-radius: var(--r-s);
+  color: var(--muted);
+  justify-items: center;
+}
+.side-line > .clip {
+  justify-self: stretch;
+}
+.side-line:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.side-line.on {
+  background: var(--fill);
+  color: var(--fg);
+  font-weight: 500;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+.dot.open {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--muted);
+  background: none;
+}
+.dot.warn {
+  width: 8px;
+  height: 8px;
+  background: var(--meter-warn);
+}
+
+/* What is left of each provider's quota, always in sight. */
+.limits {
+  margin-bottom: 8px;
+}
+.limits > .pop-wrap {
+  display: flex;
+}
+.limit {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: var(--r);
+  transition: background-color 0.15s;
+}
+.limit:hover,
+.limit.open {
+  background: var(--hover);
+}
+.limit-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.limit-value {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.limit-value.tone-bad {
+  color: var(--bad);
+}
+.limit-value.tone-warn {
+  color: var(--warn);
+}
+.limit > .meter {
+  grid-column: 2 / -1;
+}
+.limit.more {
+  color: var(--muted);
+}
+.limit.more .glyphs {
+  opacity: 0.6;
+}
+/* Fixed, so the sidebar's own edges do not cut it. */
+.limit-pop.pop {
+  position: fixed;
+  top: auto;
+  right: auto;
+  left: 264px;
+  bottom: 12px;
+  width: 352px;
+  max-height: calc(100dvh - 24px);
+  transform-origin: bottom left;
+}
+.pop-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 4px;
+}
+.pop-head > strong {
+  flex: none;
+}
+.pop-body {
+  display: grid;
+  gap: 12px;
+  padding: 8px 12px 12px;
+}
+.pop-note {
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.pop-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pop-acts > :last-child {
+  margin-left: auto;
+}
+.pop .opt.still {
+  cursor: default;
+}
+.pop .opt.still:hover {
+  background: none;
+}
+.opt .meter {
+  margin-top: 4px;
+}
+.radio {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+}
+.radio.on {
+  border: 5px solid var(--primary);
+}
+.radio > .icon {
+  width: 16px;
+  height: 16px;
+}
+.quotas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+.quota {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.quota-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.quota-top > b {
+  font-weight: 500;
+}
+.quota > small {
+  color: var(--muted);
+}
+
+/* The sidebar as a rail of signs, in wide windows. */
+@media (min-width: 1024px) {
+  .frame.rail {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .rail .limit-pop.pop {
+    left: 72px;
+  }
+  .rail .side-top {
+    justify-content: center;
+    padding: 0;
+  }
+  .rail .brand,
+  .rail .side-title > span,
+  .rail .side-item > .clip,
+  .rail .side-item > .side-count,
+  .rail .side-lines,
+  .rail .limit-name,
+  .rail .limit-value,
+  .rail .limit.more .glyphs {
+    display: none;
+  }
+  .rail .side-list,
+  .rail .side-foot {
+    padding-inline: 12px;
+  }
+  .rail .side-title {
+    justify-content: center;
+    padding: 0;
+  }
+  .rail .limits > .side-title {
+    display: none;
+  }
+  .rail .side-item {
+    justify-content: center;
+    padding: 0;
+  }
+  .rail .side-project {
+    position: relative;
+  }
+  .rail .side-project .side-item > .icon {
+    display: none;
+  }
+  .rail .initials {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--r-s);
+    background: var(--groove);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .rail .side-project:has(.side-count)::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .rail .side-project:has(.side-count.tone-warn)::after {
+    background: var(--meter-warn);
+  }
+  .rail .limit {
+    grid-template-columns: 24px;
+    justify-content: center;
+    justify-items: center;
+    padding: 6px 0;
+  }
+  .rail .limit > .meter {
+    grid-column: 1;
+    width: 24px;
+  }
+}
+
+/* -------- top bar */
+.top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 56px;
+  padding: 0 16px 0 24px;
+}
+.top-btn {
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: var(--r-s);
+  font-weight: 400;
+}
+.btn.top-btn.icon-only {
+  position: relative;
+  width: 36px;
+  padding: 0;
+}
+.btn.top-btn {
+  color: var(--fg);
+}
+.side-open-btn,
+.go-up {
+  display: none;
+}
+.crumbs {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.crumb {
+  color: var(--muted);
+}
+a.crumb:hover,
+button.crumb:hover {
+  color: var(--fg);
+}
+a.crumb {
+  flex: 0 1 auto;
+  max-width: 240px;
+}
+.crumb.here {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--fg);
+}
+span.crumb.here {
+  display: block;
+}
+.crumbs > .pop-wrap {
+  flex: 0 1 auto;
+}
+.crumb-sep {
+  flex: none;
+  color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+.top-right {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.bubble {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--meter-warn);
+  color: #1c1202;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.mode-pop {
+  width: 384px;
+}
+.inbox-pop {
+  width: 416px;
+  max-width: calc(100vw - 32px);
+}
+.line-pop {
+  width: 384px;
+}
+.sub.two {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lost {
+  flex: none;
+  padding: 0 24px 8px;
+}
+
+/* -------- overlays */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  /* One cell as large as the window: a cell as tall as the dialog would like to be puts a long one off centre. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: 16px;
+  background: var(--shade);
+  animation: fade-in 0.2s;
+}
+.overlay.top-anchored {
+  align-items: start;
+  padding-top: 8vh;
+}
+.overlay[data-leaving] {
+  animation: fade-out 0.2s forwards;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+.dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  max-height: min(84vh, 100%);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-modal);
+  animation: dialog-in 0.2s ease-out;
+}
+[data-theme='dark'] .dialog {
+  background: var(--overlay);
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+.dialog.confirm {
+  max-width: 448px;
+}
+.dialog.wide {
+  max-width: 1120px;
+}
+.dialog > header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px 16px 16px 24px;
+}
+.dialog > header > div {
+  flex: 1 1 0;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.dialog > header h2 {
+  font-size: 18px;
+}
+.dialog > header p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  color: var(--muted);
+}
+.dialog > .inner {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 24px 24px;
+  display: grid;
+  gap: 20px;
+  align-content: start;
+}
+.dialog > footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--line);
+}
+.dialog.confirm > .inner {
+  padding: 24px;
+  display: grid;
+  gap: 8px;
+}
+.confirm-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.confirm-head h2 {
+  font-size: 18px;
+}
+.confirm-sign {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--idle-bg);
+  color: var(--idle);
+}
+.confirm-sign .icon {
+  width: 20px;
+  height: 20px;
+}
+.confirm-sign.danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.dialog.confirm p {
+  color: var(--muted);
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.dialog.confirm > footer {
+  padding-top: 0;
+  border: 0;
+}
+
+/* In the middle at the bottom, over the page and over dialogs, but never over what is typed there. */
+.toasts {
+  position: absolute;
+  z-index: 80;
+  bottom: 24px;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+/* Clear of the box at the foot of a page, and of a panel beside it. */
+@media (min-width: 768px) {
+  .body:has(:is(.page-foot, .wf-foot, .dw-foot)) .toasts {
+    bottom: 88px;
+  }
+  /* The box at the foot grows upward while something is written in it. */
+  .body:has(:is(.page-foot, .wf-foot) .give.open) .toasts {
+    top: 72px;
+    bottom: auto;
+  }
+  .body:has(> .main > .drawer:not(.wide, [data-leaving])) .toasts {
+    left: calc((100% - var(--drawer)) / 2);
+    max-width: calc(100% - var(--drawer) - 24px);
+  }
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 288px;
+  max-width: 448px;
+  padding: 12px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-l);
+  background: var(--overlay);
+  box-shadow: var(--shadow-pop);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  animation: toast-in 0.35s var(--slide);
+}
+.toast > p {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.toast > .btn {
+  margin: -6px -8px -6px 0;
+}
+.toast > .icon {
+  color: var(--muted);
+}
+.toast.t-ok > .icon {
+  color: var(--ok);
+}
+.toast.t-warn > .icon {
+  color: var(--warn);
+}
+.toast.t-bad > .icon {
+  color: var(--bad);
+}
+.toast[data-leaving] {
+  animation: toast-out 0.2s ease-in forwards;
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(calc(100% + var(--away, 24px)));
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(calc(100% + var(--away, 24px)));
+  }
+}
+
+.side-shade {
+  display: none;
+}
+
+/* -------- narrow windows: the sidebar slides in over the page */
+@media (max-width: 1023px) {
+  .frame {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(288px, calc(100vw - 48px));
+    translate: -100% 0;
+    visibility: hidden;
+    transition:
+      translate 0.35s var(--slide),
+      visibility 0.35s;
+  }
+  .side-open .side {
+    /* Not "0 0": a panel that is moved, even by nothing, would hold the fixed menu inside itself. */
+    translate: none;
+    visibility: visible;
+    box-shadow: var(--shadow-modal);
+    transition-duration: 0.5s;
+  }
+  .side-shade {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 49;
+    background: var(--shade-soft);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 0.3s,
+      visibility 0.3s;
+  }
+  .side-open .side-shade {
+    opacity: 1;
+    visibility: visible;
+  }
+  .side-fold {
+    display: none;
+  }
+  .side-open-btn {
+    display: inline-flex;
+  }
+  .limit-pop.pop {
+    left: 12px;
+    width: min(352px, calc(100vw - 24px));
+    z-index: 60;
+  }
+  .top {
+    padding: 0 12px;
+  }
+  .lost {
+    padding: 0 16px 8px;
+  }
+}
+@media (max-width: 767px) {
+  .top-word,
+  .theme-btn,
+  .crumbs > a,
+  .crumb-sep {
+    display: none;
+  }
+  .btn.top-btn {
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+  .go-up {
+    display: inline-flex;
+  }
+  /* One way back is enough: on a phone the arrow stands where the sidebar button is on the home page. */
+  .top:has(.go-up) .side-open-btn {
+    order: 1;
+  }
+  .crumb.here {
+    font-weight: 500;
+  }
+  /* On a phone the thumb and the keyboard are at the bottom. */
+  .toasts {
+    top: 64px;
+    bottom: auto;
+    width: 100%;
+  }
+  .toast {
+    width: 100%;
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(-100%);
+    }
+  }
+  @keyframes toast-out {
+    to {
+      opacity: 0;
+      transform: translateY(-100%);
+    }
+  }
+  .overlay {
+    padding: 12px;
+  }
+  .dialog > header {
+    padding: 16px 12px 12px 16px;
+  }
+  .dialog > .inner {
+    padding: 4px 16px 16px;
+  }
+  .dialog > footer {
+    padding: 12px 16px;
+  }
+}

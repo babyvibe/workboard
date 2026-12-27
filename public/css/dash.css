@@ -1,0 +1,1207 @@
+/* The home page: the sentence on top, what waits for the user, the picture of the system, the charts. */
+.dash {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 8px 24px 48px;
+}
+.dash > * {
+  min-width: 0;
+}
+.block {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+.block > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 32px;
+  margin-bottom: 12px;
+}
+.block > header h2 {
+  white-space: nowrap;
+}
+.block-empty {
+  padding: 24px 0;
+}
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.two {
+  display: grid;
+  gap: 16px;
+}
+/* With the connection lost everything is of a moment ago, and looks it. */
+.stale .block {
+  opacity: 0.55;
+}
+
+/* -------- the sentence and the box */
+.top-row {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  gap: 16px;
+  align-items: center;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+}
+.status > div {
+  min-width: 0;
+}
+.status h1 {
+  text-wrap: balance;
+}
+.status .need {
+  color: var(--warn);
+}
+.status-sign {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--fill);
+}
+.status-sign .icon {
+  width: 20px;
+  height: 20px;
+}
+.t-warn > .status-sign {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.t-ok > .status-sign {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.t-bad > .status-sign {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+/* The box is one line until it is written in, then it opens over what is below it. */
+.give-slot {
+  position: relative;
+  height: 56px;
+}
+.give {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 56px;
+  padding: 0 8px 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.give-text {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 54px;
+  padding: 17px 12px;
+  border: 0;
+  background: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.give-text::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+/* A text area has no "…": what does not fit fades out. */
+.give:not(.open) .give-text {
+  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent calc(100% - 8px));
+}
+.give-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.give-side {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.give-project {
+  max-width: 176px;
+}
+.give-only {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 176px;
+  padding: 0 8px;
+  color: var(--muted);
+}
+.give.open {
+  display: block;
+  height: auto;
+  padding: 8px;
+  border-color: var(--focus);
+  box-shadow:
+    0 0 0 2px var(--ring),
+    var(--shadow-pop);
+}
+[data-theme='dark'] .give.open {
+  background: var(--overlay);
+}
+.give.open .give-text {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 84px;
+  max-height: 40vh;
+  padding: 8px 8px 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  field-sizing: content;
+}
+/* Where one row is not enough, the right half goes to a row of its own as a whole. */
+.give.open .give-bar {
+  flex-wrap: wrap;
+  gap: 8px 4px;
+}
+.give.open .give-side.end {
+  flex: 1 0 auto;
+  justify-content: flex-end;
+}
+.give.open > .attached {
+  padding: 0 8px 12px;
+}
+.give.open .composer-options {
+  max-height: min(420px, 48vh);
+  overflow-y: auto;
+}
+.give.open :is(.give-project, .give-only) {
+  max-width: 240px;
+}
+
+/* -------- what waits for the user */
+.block.asks {
+  display: grid;
+  padding: 4px 8px;
+  border-color: var(--warn-line);
+}
+.ask {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 176px) auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px 12px;
+}
+.asks > li + li {
+  border-top: 1px solid var(--line);
+}
+.ask-more {
+  padding: 4px;
+}
+.ask-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ask-text code {
+  padding: 1px 6px;
+}
+.ask-what {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.ask-what > .muted {
+  flex: none;
+}
+.ask-title {
+  font-weight: 600;
+}
+.ask-title:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.ask-where {
+  display: grid;
+  justify-items: end;
+  min-width: 0;
+  text-align: right;
+}
+.ask-where > .clip {
+  max-width: 100%;
+}
+.ask-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+/* -------- the picture */
+.hero {
+  --glow: rgb(24 24 24 / 0.025);
+  --dots: rgb(24 24 24 / 0.05);
+  position: relative;
+  background:
+    radial-gradient(closest-side, var(--glow), transparent) 46% 40% / 900px 620px no-repeat,
+    radial-gradient(var(--dots) 1px, transparent 1px) 0 0 / 24px 24px,
+    var(--surface);
+}
+[data-theme='dark'] .hero {
+  --glow: rgb(96 130 230 / 0.13);
+  --dots: rgb(160 180 220 / 0.07);
+}
+.flow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 432px;
+  padding: 4px 0 20px;
+}
+.flow-links,
+.flow-dots {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.flow-links > svg {
+  display: block;
+  overflow: visible;
+}
+.flow-dots {
+  pointer-events: none;
+}
+.flow-left,
+.flow-right {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 12px;
+}
+:is(.flow-left, .flow-right):has(.pop) {
+  /* Over the box to give work in, which may be open above. */
+  z-index: 6;
+}
+.flow-left {
+  width: min(216px, 24%);
+}
+.flow-right {
+  width: min(328px, 36%);
+}
+.fp,
+.fv {
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  transition:
+    border-color 0.15s,
+    opacity 0.15s;
+}
+[data-theme='dark'] :is(.fp, .fv) {
+  background: color-mix(in srgb, var(--overlay) 90%, transparent);
+}
+.fp {
+  display: grid;
+  gap: 2px;
+  padding: 9px 14px;
+}
+.fp-name {
+  font-weight: 500;
+}
+.fp small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fp-more > .pop-wrap {
+  display: flex;
+}
+.fp-open {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: var(--r);
+}
+.more-pop {
+  width: 288px;
+}
+.live-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.live-dot.wait {
+  background: var(--meter-warn);
+}
+.fv > .pop-wrap {
+  display: flex;
+}
+.fv-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px;
+  border-radius: 11px;
+}
+.fv:has(> .fv-runs) .fv-head {
+  padding-bottom: 8px;
+}
+.fv-text {
+  flex: 1 1 0;
+  display: grid;
+  min-width: 0;
+}
+.fv-text small {
+  text-wrap: pretty;
+}
+.fv-value {
+  flex: none;
+  display: grid;
+  justify-items: end;
+  font: 600 18px/22px var(--font);
+  font-variant-numeric: proportional-nums;
+  white-space: nowrap;
+}
+.fv-value small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.fv-pop {
+  width: 352px;
+}
+.fv-runs {
+  display: grid;
+  margin: 0 14px;
+  padding: 6px 0 10px;
+  border-top: 1px solid var(--line);
+}
+.fr {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  border-radius: 6px;
+}
+.fr > .clip {
+  justify-self: stretch;
+}
+button.fr:hover > .clip {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.fr > .icon {
+  color: var(--muted);
+}
+.fr time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.fr.wait > .icon,
+.fr.wait time {
+  color: var(--warn);
+}
+.fr.muted {
+  justify-items: start;
+}
+/* What is pointed at stands out, the rest steps back. Not a card whose panel is open: the panel would fade with it, and lie under the next cards. */
+.focused :is(.fp, .fv):not(.lit, :has(.pop)) {
+  opacity: 0.45;
+}
+.focused :is(.fp, .fv).lit {
+  border-color: var(--focus);
+}
+.ribbon {
+  transition: opacity 0.2s;
+}
+.ribbon.shut {
+  opacity: 0.3;
+}
+.focused .ribbon {
+  opacity: 0.14;
+}
+.focused .ribbon.lit {
+  opacity: 1;
+}
+.thread {
+  fill: none;
+  stroke: var(--base);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+}
+.fp.flash {
+  animation: flash 0.9s ease-out;
+}
+@keyframes flash {
+  0%,
+  40% {
+    border-color: var(--ok);
+    box-shadow: 0 0 0 4px var(--ok-bg);
+  }
+}
+:is(.fp, .fv).ghost {
+  border-style: dashed;
+  border-color: var(--dash);
+}
+.fp.ghost {
+  gap: 8px;
+  padding: 14px;
+}
+.fp.ghost small {
+  display: block;
+}
+
+.hub {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  justify-items: center;
+  width: 152px;
+}
+.hub-ring {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--surface);
+}
+[data-theme='dark'] .hub-ring {
+  box-shadow: 0 0 72px rgb(110 140 230 / 0.22);
+}
+.hub-ring circle {
+  fill: none;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.hub-ring circle.idle {
+  stroke: var(--line-strong);
+  stroke-width: 2;
+}
+.hub-ring circle.wait {
+  animation: breathe 1.8s ease-in-out infinite;
+}
+.hub-ring.on {
+  animation: turn 48s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+.hub-core {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+}
+.hub-core b {
+  color: var(--fg);
+  font: 600 44px/48px var(--font);
+  font-variant-numeric: proportional-nums;
+}
+.hub-core .icon {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 8px;
+  color: var(--fg);
+}
+.hub-name {
+  position: absolute;
+  top: 100%;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+}
+.hub-name .muted {
+  font-weight: 400;
+}
+.step-word {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+/* The work under way as a plain list: on a phone, where the cards have no room for it. */
+.flow-list {
+  display: none;
+}
+
+/* How much of a provider's quota is used, around its sign. */
+.ring {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.ring svg:first-child {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.ring circle {
+  fill: none;
+  stroke-width: 4;
+}
+.ring .track {
+  stroke: color-mix(in srgb, var(--v) 20%, transparent);
+}
+.ring .fill {
+  stroke: var(--v);
+  stroke-linecap: round;
+  stroke-dasharray: var(--len);
+  stroke-dashoffset: var(--at);
+}
+.ring.warn .fill {
+  stroke: var(--meter-warn);
+}
+.ring.warn .track {
+  stroke: color-mix(in srgb, var(--meter-warn) 20%, transparent);
+}
+.ring.bad .fill {
+  stroke: var(--meter-bad);
+}
+.ring.off .track {
+  stroke: var(--dash);
+  stroke-dasharray: 3 5;
+}
+.ring.off .glyph {
+  opacity: 0.5;
+}
+
+/* -------- four numbers */
+.nums {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 -20px -20px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--r-l) var(--r-l);
+  background: var(--surface);
+}
+.num {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 16px 20px;
+}
+.num + .num {
+  border-left: 1px solid var(--line);
+}
+.num-label {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.num-value {
+  font: 600 28px/36px var(--font);
+  font-variant-numeric: proportional-nums;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.num-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.num-sub.good > .icon {
+  color: var(--ok);
+}
+.spark {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 92px;
+  height: 28px;
+}
+.spark rect {
+  fill: var(--spark);
+}
+.spark rect.on {
+  fill: var(--fg);
+}
+
+/* -------- charts */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.tokens {
+  display: flex;
+  flex-direction: column;
+}
+.chart {
+  flex: 1 0 232px;
+  height: 232px;
+}
+.chart .grid {
+  stroke: var(--grid);
+}
+.chart .grid.base {
+  stroke: var(--base);
+}
+.chart .axis {
+  fill: var(--axis);
+  font: 12px var(--font);
+}
+.chart .axis.on {
+  fill: var(--fg);
+  font-weight: 500;
+}
+.col {
+  outline: none;
+}
+.col .hit {
+  fill: transparent;
+}
+.col:is(:hover, :focus-visible) .hit {
+  fill: var(--hover);
+}
+
+.tl {
+  position: relative;
+  isolation: isolate;
+  min-height: 120px;
+}
+.tl-tick {
+  position: absolute;
+  top: 20px;
+  bottom: 0;
+  width: 1px;
+  background: var(--grid);
+}
+.tl-hour {
+  position: absolute;
+  top: 0;
+  translate: -50% 0;
+  color: var(--axis);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.tl-hour.on {
+  z-index: 2;
+  translate: -78% 0;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 500;
+}
+.tl-now {
+  position: absolute;
+  z-index: 2;
+  top: 16px;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--fg);
+}
+.tl-now.off {
+  background: var(--bad);
+}
+.tl-lane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--grid);
+}
+.tl-name {
+  position: absolute;
+  left: 0;
+  display: grid;
+  width: min(168px, 18%);
+}
+.tl-name b {
+  font-weight: 500;
+}
+.tl-name small {
+  white-space: nowrap;
+}
+a.tl-name:hover b {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.tl-bar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c) 26%, var(--surface));
+  font-size: 12px;
+  line-height: 16px;
+  transition: background-color 0.15s;
+}
+/* No padding on the bar itself: a run of a minute has to be able to be a line. */
+.tl-bar > :first-child {
+  margin-left: 6px;
+}
+.tl-bar > .clip {
+  margin-right: 6px;
+}
+.tl-bar .icon {
+  width: 12px;
+  height: 12px;
+}
+.tl-bar:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--c) 42%, var(--surface));
+}
+.tl-bar.s-lead {
+  height: 6px;
+  margin-top: 9px;
+  border-radius: 3px;
+  background: var(--base);
+}
+.tl-bar.s-run {
+  border-radius: 6px 0 0 6px;
+  background: linear-gradient(to right, color-mix(in srgb, var(--c) 26%, var(--surface)), color-mix(in srgb, var(--c) 72%, var(--surface)));
+}
+.tl-bar.s-run::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.2) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: sheen 2.8s linear infinite;
+}
+@keyframes sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+.tl-bar.s-wait {
+  background: var(--warn-bg);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+.tl-bar.s-wait .icon {
+  color: var(--warn);
+}
+.tl-bar.s-fail .icon {
+  color: var(--bad);
+}
+.tl-empty {
+  position: absolute;
+  inset: 40px 0 0;
+  display: grid;
+  place-items: center;
+}
+.tl + .btn {
+  margin-top: 8px;
+}
+
+.rates {
+  display: grid;
+  gap: 14px;
+  padding-top: 4px;
+}
+.rates li {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) 40px 56px;
+  align-items: center;
+  gap: 8px;
+}
+.rates .who {
+  color: var(--fg);
+}
+.rate {
+  height: 8px;
+}
+.rate i {
+  display: block;
+  height: 8px;
+  border-radius: 0 4px 4px 0;
+  background: var(--fg);
+  opacity: 0.78;
+}
+.rates :is(b, small) {
+  text-align: right;
+}
+
+/* The numbers behind a chart. */
+.tbl {
+  max-height: 320px;
+  overflow: auto;
+}
+.tbl table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.tbl :is(th, td) {
+  padding: 8px 12px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+.tbl th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.tbl .n {
+  text-align: right;
+}
+
+/* -------- the first time the page is opened, its marks grow into place */
+.enter .grow-up {
+  animation: grow-up 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 24ms + 150ms);
+}
+@keyframes grow-up {
+  from {
+    transform: scaleY(0);
+  }
+}
+.enter .flow-links {
+  animation: reveal 0.9s cubic-bezier(0.3, 0.6, 0.2, 1) backwards 0.1s;
+}
+@keyframes reveal {
+  from {
+    clip-path: inset(-20px 100% -20px 0);
+  }
+  to {
+    clip-path: inset(-20px -20px -20px 0);
+  }
+}
+.enter .ring .fill {
+  animation: sweep 0.9s cubic-bezier(0.3, 0.6, 0.2, 1) backwards 0.3s;
+}
+@keyframes sweep {
+  from {
+    stroke-dashoffset: var(--len);
+  }
+}
+.enter .rate i {
+  transform-origin: left;
+  animation: across 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: calc(var(--i) * 40ms + 200ms);
+}
+@keyframes across {
+  from {
+    transform: scaleX(0);
+  }
+}
+.dash[data-motion='off'] *,
+.dash[data-motion='off'] *::before,
+.dash[data-motion='off'] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* -------- the tooltip of every chart */
+#tip {
+  position: fixed;
+  z-index: 90;
+  display: grid;
+  gap: 2px;
+  max-width: 288px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--overlay);
+  box-shadow: var(--shadow-pop);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+#tip b {
+  color: var(--fg);
+}
+.tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tip-row i {
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+}
+.tip-row .icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* -------- by the room there is */
+@container page (min-width: 960px) {
+  .top-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: 24px;
+  }
+  .top-row > :only-child {
+    grid-column: 1 / -1;
+  }
+  .two {
+    grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+  }
+}
+@container page (max-width: 1000px) {
+  .spark {
+    display: none;
+  }
+}
+/* On a phone the work runs down the page. */
+@container page (max-width: 720px) {
+  .dash {
+    padding: 4px 16px 32px;
+  }
+  .block {
+    padding: 16px;
+  }
+  .ask {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+  .ask-where {
+    display: none;
+  }
+  .ask-what {
+    flex-wrap: wrap;
+  }
+  .ask-title.clip {
+    white-space: normal;
+  }
+  .ask-why.clip {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ask-acts {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+  .flow {
+    flex-direction: column;
+    gap: 56px;
+    min-height: 0;
+    padding: 0 0 8px;
+  }
+  .flow-left {
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .first-time .flow-left {
+    grid-template-columns: 1fr;
+  }
+  .flow-left .fp:not(.ghost) {
+    padding: 8px 10px;
+  }
+  .flow-left :is(.live-dot, .also) {
+    display: none;
+  }
+  .more-pop.pop {
+    top: calc(100% + 8px);
+    right: 0;
+    bottom: auto;
+    left: auto;
+  }
+  .hub {
+    width: 120px;
+  }
+  .hub-core b {
+    font-size: 32px;
+    line-height: 36px;
+  }
+  /* Beside the circle, in the room between it and the edge. */
+  .hub-name {
+    top: 50%;
+    left: calc(100% + 12px);
+    translate: 0 -50%;
+    width: max-content;
+    max-width: calc(50cqw - 104px);
+    margin: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  /* The menu of a card is as wide as the picture, not as the card. */
+  .flow-right {
+    position: static;
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .fv > .pop-wrap {
+    position: static;
+  }
+  .fv-pop.pop {
+    top: 100%;
+    right: 0;
+    bottom: auto;
+    left: 0;
+    width: auto;
+    max-width: none;
+  }
+  .step-word {
+    grid-column: 1 / -1;
+  }
+  .fv-head,
+  .fv:has(> .fv-runs) .fv-head {
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 4px;
+  }
+  .fv-text {
+    flex: none;
+    justify-items: center;
+    max-width: 100%;
+  }
+  .fv-text small,
+  .fv-value small,
+  .fv-runs {
+    display: none;
+  }
+  .fv-value {
+    justify-items: center;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .fv .btn {
+    width: 100%;
+    padding: 5px 2px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .flow-list {
+    display: grid;
+    padding: 4px 0 16px;
+  }
+  .flow-list .fr {
+    min-height: 32px;
+  }
+  .nums {
+    grid-template-columns: 1fr 1fr;
+    margin: 0 -16px -16px;
+  }
+  .num {
+    padding: 12px 16px;
+  }
+  .num:nth-child(3) {
+    border-left: 0;
+  }
+  .num:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+  .num-value {
+    font-size: 24px;
+    line-height: 32px;
+  }
+  .tl-name {
+    width: 100%;
+  }
+  /* The title with its button, then one row for each of the rest. */
+  .block > header > .btn {
+    order: 1;
+  }
+  .block > header > .hint {
+    order: 2;
+    flex-basis: 100%;
+  }
+  .block > header > :is(.seg, .legend) {
+    order: 3;
+    margin-top: 4px;
+  }
+  .rates li {
+    grid-template-columns: 108px minmax(0, 1fr) 40px;
+  }
+  .rates small {
+    display: none;
+  }
+}
+@container page (max-width: 560px) {
+  .give.open .give-side.end {
+    flex-basis: 100%;
+  }
+  .give.open .give-side.end > .seg {
+    margin-right: auto;
+  }
+  .opts-btn > span {
+    display: none;
+  }
+  .opts-btn {
+    width: 32px;
+    padding: 0;
+  }
+  .give:not(.open) :is(.give-project, .give-only),
+  .give:not(.open) .give-send > span {
+    display: none;
+  }
+  .give:not(.open) .give-send {
+    width: 40px;
+    padding: 0;
+  }
+}

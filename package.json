@@ -1,0 +1,32 @@
+{
+  "name": "workboard",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Bảng điều khiển trên máy cho một đội agent viết mã: Claude Code, Google Gemini, ChatGPT Codex và DeepSeek cùng làm một dự án",
+  "license": "MIT",
+  "author": "babyvibe",
+  "homepage": "https://github.com/babyvibe/workboard#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/babyvibe/workboard.git"
+  },
+  "bugs": "https://github.com/babyvibe/workboard/issues",
+  "keywords": [
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "gemini",
+    "deepseek",
+    "orchestration",
+    "mcp"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs --open",
+    "demo": "node demo/start.mjs",
+    "test": "node --test --test-concurrency=2 \"tests/*.test.mjs\""
+  }
+}

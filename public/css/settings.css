@@ -1,0 +1,450 @@
+/* Settings: one narrow column of framed rows. What a part is about stands above its frame. */
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+.group-head > h2 {
+  flex: 1 1 auto;
+}
+.group-head > p {
+  flex: 1 1 100%;
+}
+.settings-note {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+}
+.settings-note > p {
+  flex: 1 1 0;
+}
+/* Something to copy: a command, an address, a sign-in code. */
+.command {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 3px 3px 12px;
+  border-radius: var(--r-s);
+  background: var(--groove);
+}
+.command > code {
+  flex: 1 1 auto;
+  padding: 4px 0;
+  background: none;
+  line-height: 18px;
+}
+.command > .btn.icon-only.small {
+  width: 28px;
+  min-height: 28px;
+  border-radius: 6px;
+}
+.command.big > code {
+  font-size: 18px;
+  line-height: 24px;
+  letter-spacing: 0.08em;
+}
+.notice .command {
+  margin-top: 8px;
+}
+.choices .seg {
+  margin-top: 8px;
+}
+.choices .check > span {
+  justify-items: start;
+}
+
+/* -------- the providers and their accounts */
+.conns {
+  display: grid;
+  gap: 16px;
+}
+.conn-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+}
+.conn-head > .glyph {
+  margin-top: 2px;
+}
+.conn-what {
+  flex: 1 1 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.conn-what > .wrap {
+  gap: 4px 12px;
+}
+.conn-on {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.conn-part {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--line);
+}
+.conn > .set {
+  border-top: 1px solid var(--line);
+}
+.conn .path {
+  overflow-wrap: anywhere;
+}
+.conn-foot > p {
+  flex: 1 1 0;
+}
+.conn-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 12px 20px;
+  border-top: 1px solid var(--line);
+}
+.acc-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px 16px;
+}
+.acc-who {
+  flex: 1 1 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.acc-who > .wrap {
+  gap: 4px 8px;
+}
+.acc-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: -8px;
+}
+/* Signing in, step by step. */
+.sign-steps {
+  display: grid;
+  gap: 16px;
+  counter-reset: step;
+}
+.sign-steps > li {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding-left: 36px;
+  counter-increment: step;
+}
+.sign-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  top: 8px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--groove);
+  font-size: 12px;
+  font-weight: 500;
+}
+.sign-steps > li > .with-button {
+  width: 100%;
+}
+.sign-steps > li > .wrap {
+  min-height: 40px;
+}
+.sign-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-left: 36px;
+}
+.sign-end > .ghost:first-child {
+  margin-left: -12px;
+}
+
+/* -------- who takes the work, in turn */
+.turn {
+  display: grid;
+  grid-template-columns: 16px 112px minmax(120px, 1fr) 176px auto;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 56px;
+  padding: 8px 12px 8px 20px;
+}
+.turn + .turn {
+  border-top: 1px solid var(--line);
+}
+.turns + .set {
+  border-top: 1px solid var(--line);
+}
+.turn-n {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.turn-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 500;
+}
+.turn.away .turn-who > span,
+.turn.away .turn-n {
+  color: var(--muted);
+}
+.turn.away .glyph {
+  opacity: 0.5;
+}
+.turn-room {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.turn-used {
+  flex: none;
+  min-width: 36px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.turn-word {
+  font-size: 12px;
+  line-height: 16px;
+}
+.turn-acts {
+  display: flex;
+}
+/* How much of a quota is used, with a mark where each level of work moves on. */
+.gauge {
+  position: relative;
+  flex: 1 1 0;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--groove);
+}
+.gauge > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 0.3s;
+}
+.gauge > i.bad {
+  background: var(--meter-bad);
+}
+.gauge > b {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--fg);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  color: var(--muted);
+}
+.marks b {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+/* -------- which model does each level of work */
+.seat-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 152px) repeat(var(--n), minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 16px 20px;
+}
+.seat-row + .seat-row {
+  border-top: 1px solid var(--line);
+}
+.seat-row.head {
+  padding-block: 12px;
+}
+.seat-what {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding-top: 6px;
+}
+.seat-what > strong {
+  font-weight: 500;
+}
+.seat-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.seat {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+.seat > .seat-who {
+  display: none;
+}
+.seat > .select {
+  width: 100%;
+  padding-left: 10px;
+  padding-right: 26px;
+  background-position: right 6px center;
+}
+.seat > .select + .select {
+  color: var(--muted);
+}
+.model-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.model-bar .tone-bad {
+  display: inline-block;
+  vertical-align: -1px;
+}
+.model {
+  gap: 8px 16px;
+  padding-block: 12px;
+}
+.model-state {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.model > .check {
+  align-items: center;
+  gap: 8px;
+}
+.model-acts {
+  flex: none;
+  display: flex;
+  margin-right: -8px;
+}
+.model-add {
+  gap: 8px;
+}
+.model-add > .input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* -------- narrow pages */
+@container page (max-width: 640px) {
+  .conn-head,
+  .conn-part,
+  .set {
+    padding: 16px;
+  }
+  .conn-foot {
+    padding: 8px 8px 8px 16px;
+  }
+  .conn-on > span {
+    display: none;
+  }
+  .turn {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    padding: 12px 8px 12px 16px;
+  }
+  .turn-acts {
+    grid-area: 1 / 3 / 3 / 4;
+  }
+  .turn-word {
+    grid-column: 2;
+  }
+  .turn-room {
+    grid-column: 2 / -1;
+    padding-right: 8px;
+  }
+  .turn-room:empty {
+    display: none;
+  }
+  .seat-row,
+  .seat {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .seat-row {
+    gap: 12px;
+    padding: 16px;
+  }
+  .seat-row.head {
+    display: none;
+  }
+  .seat-what {
+    padding: 0;
+  }
+  .seat {
+    grid-template-columns: 92px minmax(0, 3fr) minmax(0, 2fr);
+    align-items: center;
+    gap: 8px;
+  }
+  .seat > .seat-who {
+    display: flex;
+    font-weight: 400;
+  }
+  .model {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    padding-block: 12px;
+  }
+  .model > .check {
+    grid-area: 2 / 1;
+  }
+  .model-state {
+    grid-area: 1 / 2;
+  }
+  .model-acts {
+    grid-area: 2 / 2;
+    justify-self: end;
+  }
+}
+@container page (max-width: 480px) {
+  .acc-head:has(.btn:not(.icon-only)) {
+    flex-wrap: wrap;
+  }
+  .acc-head:has(.btn:not(.icon-only)) > .acc-who {
+    flex-basis: 100%;
+  }
+  .acc-head:has(.btn:not(.icon-only)) > .acc-acts {
+    margin: 0 0 0 -12px;
+  }
+  .acc-acts > :is(.secondary, .primary) {
+    margin-left: 12px;
+  }
+  .conn-foot {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 12px 8px 8px 16px;
+  }
+  .conn-foot > p:not(:empty) {
+    flex-basis: 100%;
+  }
+  .settings-note {
+    display: grid;
+    justify-items: start;
+  }
+  .settings-note > .btn {
+    margin-left: -12px;
+  }
+}

@@ -1,0 +1,2368 @@
+/* The workflow: a window over a picture of connected nodes, and the same nodes as a tree where the window
+   is narrow. The picture is drawn at its own size and scaled as a whole; `--up` grows names and lines
+   against the zoom, so they stay readable from afar. */
+
+/* -------- a page the workflow fills to its foot */
+.page.fill {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: none;
+  min-height: 100%;
+  padding-bottom: 0;
+}
+.page.fill > * {
+  flex: none;
+}
+.page.fill > :is(.tabs, .tabs-row) {
+  margin: 0 -24px;
+  padding: 0 24px;
+}
+.tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  box-shadow: inset 0 -1px 0 var(--line-strong);
+}
+.tabs-row > .tabs {
+  flex: 1 1 auto;
+  box-shadow: none;
+}
+.tabs-side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tabs-spend {
+  display: flex;
+  gap: 16px;
+  margin-right: 8px;
+}
+.notices {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.notices > .notice {
+  width: 100%;
+}
+.mission-head {
+  flex-wrap: nowrap;
+}
+.mission-head > div:not(.acts) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.mission-head > .mark.big {
+  width: 40px;
+  height: 40px;
+  margin-top: 4px;
+}
+.mission-head > .mark.big:not(.t-ok, .t-warn, .t-bad) {
+  background: var(--fill);
+}
+.mission-head h1,
+.under-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.under-line {
+  -webkit-line-clamp: 1;
+}
+@container page (max-width: 1000px) {
+  .under-line {
+    -webkit-line-clamp: 2;
+  }
+}
+
+/* What stands at the foot of a page that scrolls: always in reach, and at the foot of a short page too. */
+.page:has(> .page-foot) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.page:has(> .page-foot) > * {
+  flex: none;
+}
+.page-foot {
+  position: sticky;
+  z-index: 6;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  margin: auto -24px -48px;
+  padding: 24px 24px 16px;
+  background: linear-gradient(to top, var(--bg) 75%, transparent);
+}
+.page-foot:empty {
+  display: none;
+}
+/* What the keyboard brings into sight stops above the foot, not under it. */
+.page:has(> .page-foot) > :not(.page-foot) :is(a, button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-bottom: 128px;
+}
+.page:has(> .page-foot .give.open) > :not(.page-foot) :is(a, button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-bottom: 320px;
+}
+.page-foot > :is(.give-slot, .say-note, .say-last) {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.say-last {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.say-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px 8px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  color: var(--muted);
+}
+.say-note > p {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* The box of the home page, opening upward: the words stay where they were, the choices come above them. */
+.give-slot.up > .give {
+  inset: auto 0 0;
+}
+.give-slot.up > .give.open {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.give-slot.up > .give.open > :is(.composer-options, .composer-hint) {
+  order: -1;
+}
+.give-slot.up > .give.open > .give-text {
+  flex: 0 1 auto;
+}
+.give-slot.up > .give.open > .composer-options {
+  max-height: min(360px, 40vh);
+  margin: 0 0 8px;
+  padding: 12px 12px 16px;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.give-slot.up > .give.open > .composer-hint {
+  margin: 4px 8px;
+}
+.say-to {
+  width: auto;
+  max-width: 260px;
+}
+
+/* -------- the window */
+.wf {
+  --node: var(--surface);
+  --node-line: var(--line-strong);
+  --node-shadow: 0 1px 2px rgb(24 24 24 / 0.05), 0 6px 16px -8px rgb(24 24 24 / 0.14);
+  --dots: rgb(24 24 24 / 0.11);
+  position: relative;
+  z-index: 0;
+  margin: -16px -24px 0;
+  background-image: radial-gradient(var(--dots) 1px, transparent 1.4px);
+  outline: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.page.fill > .wf {
+  flex: 1 1 440px;
+  min-height: 440px;
+}
+[data-theme='dark'] .wf,
+[data-theme='dark'] .tree-wrap {
+  --node: #141724;
+  --node-line: rgb(160 180 220 / 0.2);
+  --node-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 12px 28px -14px rgb(0 0 0 / 0.8);
+  --dots: rgb(160 180 220 / 0.13);
+}
+.wf:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.wf.panning {
+  cursor: grabbing;
+}
+.wf-view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.wf-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+/* A picture on the move is moved as one piece; at rest it is drawn sharp again. */
+.wf.moving .wf-stage {
+  will-change: transform;
+}
+.wf-links {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.wf-n {
+  position: absolute;
+  transition: opacity 0.18s;
+}
+.wf-n > * {
+  width: 100%;
+  height: 100%;
+}
+.mf-in {
+  position: absolute;
+}
+
+/* -------- arrows */
+.lk {
+  color: var(--base);
+  transition: opacity 0.18s;
+}
+.lk > path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: calc(1.5px * var(--up));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lk.k-ok {
+  color: color-mix(in srgb, var(--c, var(--muted)) 55%, var(--bg));
+}
+.lk.k-ready {
+  color: color-mix(in srgb, var(--fg) 55%, var(--bg));
+}
+.lk.k-live {
+  color: var(--c, var(--fg));
+}
+.lk.k-live > path {
+  stroke-width: calc(2px * var(--up));
+}
+.lk.k-wait {
+  color: var(--meter-warn);
+}
+.lk.k-bad {
+  color: var(--meter-bad);
+}
+.lk.k-todo {
+  color: color-mix(in srgb, var(--muted) 62%, var(--bg));
+}
+.lk.k-todo > .lk-line {
+  stroke-dasharray: calc(1px * var(--up)) calc(6px * var(--up));
+}
+.lk > .lk-hit {
+  stroke: transparent;
+  stroke-width: 18px;
+  stroke-dasharray: none;
+  pointer-events: stroke;
+}
+.lk-cut {
+  opacity: 0;
+  pointer-events: all;
+  cursor: pointer;
+  transition: opacity 0.12s;
+}
+.lk-cut > * {
+  transform-box: fill-box;
+  transform-origin: center;
+  scale: var(--up);
+}
+.lk-cut circle {
+  fill: var(--node);
+  stroke: var(--focus);
+  stroke-width: 1.5;
+}
+.lk-cut path {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.lk:hover > .lk-cut {
+  opacity: 1;
+}
+.lk:hover > .lk-hit + .lk-line {
+  color: var(--fg);
+  stroke: var(--fg);
+}
+#wf-draft {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 2.5;
+  stroke-dasharray: 2 7;
+  stroke-linecap: round;
+}
+/* Work on its way: light that runs along an arrow to what is running. */
+.wf-dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(7px * var(--up));
+  height: calc(7px * var(--up));
+  border-radius: 50%;
+  background: var(--glow, var(--fg));
+  box-shadow: 0 0 calc(10px * var(--up)) calc(1px * var(--up)) var(--glow, var(--fg));
+  offset-rotate: 0deg;
+  animation: along linear infinite;
+  pointer-events: none;
+}
+@keyframes along {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+
+/* -------- parts the nodes share */
+.face {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--c, var(--muted)) 15%, transparent);
+  color: var(--c, var(--muted));
+}
+.face.big {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+}
+.face.big > .icon {
+  width: 18px;
+  height: 18px;
+}
+.corner {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--node);
+  box-shadow: 0 0 0 2px var(--node);
+  color: var(--muted);
+}
+.corner > .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+}
+.corner.c-run {
+  color: var(--fg);
+}
+.corner:is(.c-ok, .c-wait, .c-bad) {
+  color: var(--node);
+}
+.corner.c-ok {
+  background: var(--ok);
+}
+.corner.c-wait {
+  background: var(--meter-warn);
+  color: #1c1200;
+}
+.corner.c-bad {
+  background: var(--meter-bad);
+  color: #fff;
+}
+.bars {
+  flex: none;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+}
+.bars > i {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+.bars > i:nth-child(1) {
+  height: 4px;
+}
+.bars > i:nth-child(2) {
+  height: 7px;
+}
+.bars > i:nth-child(3) {
+  height: 10px;
+}
+.bars > i:first-child,
+.bars:is(.b-medium, .b-heavy) > i:nth-child(2),
+.bars.b-heavy > i:nth-child(3) {
+  background: var(--muted);
+}
+
+/* What every node is drawn on. */
+.tc,
+.tn,
+.te,
+.lv,
+.lv-first,
+.fold-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--node-line);
+  border-radius: 14px;
+  background: var(--node);
+  box-shadow: var(--node-shadow);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+:is(.tc, .tn, .te):hover {
+  border-color: var(--focus);
+}
+.s-run:is(.tc, .tn, .te) {
+  border-color: color-mix(in srgb, var(--c, var(--fg)) 60%, transparent);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--c, var(--fg)) 13%, transparent),
+    0 12px 32px -12px color-mix(in srgb, var(--c, var(--fg)) 55%, transparent);
+}
+.s-wait:is(.tc, .tn, .te-ask) {
+  border-color: var(--meter-warn);
+  background: color-mix(in srgb, var(--meter-warn) 9%, var(--node));
+}
+.s-bad:is(.tc, .tn, .te) {
+  border-color: var(--meter-bad);
+  background: color-mix(in srgb, var(--meter-bad) 8%, var(--node));
+}
+.s-todo:is(.tc, .tn),
+.s-held:is(.tc, .tn),
+.s-todo.te-end {
+  border-style: dashed;
+  box-shadow: none;
+}
+.s-skip:is(.tc, .tn, .td) {
+  opacity: 0.55;
+}
+.s-skip :is(.tc-title, .tn-title) {
+  text-decoration: line-through;
+  text-decoration-color: var(--muted);
+}
+:is(.tc, .tn, .td, .te).on {
+  border-color: var(--fg);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+/* A light that goes round what is running. */
+@property --turn {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.s-run:is(.tc, .tn)::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: -1px;
+  padding: calc(1.5px * var(--up, 1));
+  border-radius: 15px;
+  background: conic-gradient(from var(--turn), transparent 0 62%, var(--glow, var(--fg)) 90%, transparent);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  animation: go-round 3.2s linear infinite;
+  pointer-events: none;
+}
+@keyframes go-round {
+  to {
+    --turn: 360deg;
+  }
+}
+.wf.still .s-run:is(.tc, .tn)::before {
+  animation: none;
+  background: none;
+}
+
+/* -------- a task as a card */
+.tc-open {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-rows: 36px auto auto;
+  align-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 11px 12px 10px;
+  border-radius: 13px;
+}
+.tc-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding-right: 12px;
+}
+.tc-title {
+  min-width: 0;
+  font-weight: 500;
+  line-height: 18px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.tc-line {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tc-line.tall {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  color: var(--fg);
+}
+.tc-line > code {
+  padding: 0;
+  background: none;
+  font-size: 12px;
+}
+.tc-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.tc-foot > .fit {
+  flex: 0 1 auto;
+}
+.tc-foot > span:not(.fit, .bars) {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.tc-side {
+  margin-left: auto;
+}
+.tc-bar {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--groove);
+  overflow: hidden;
+}
+.tc:not(.s-run) .tc-bar,
+.tc-bar.any {
+  display: none;
+}
+.tc-bar > b {
+  display: block;
+  height: 100%;
+  background: var(--c, var(--fg));
+  transition: width 0.4s;
+}
+.tc-acts,
+.tn-acts,
+.te-acts,
+.gate-acts {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 10px 10px;
+}
+:is(.tc-acts, .tn-acts, .te-acts, .gate-acts) > .btn.small {
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 10px;
+  flex-shrink: 1;
+  font-size: 12px;
+  line-height: 16px;
+}
+:is(.tc-acts, .tn-acts, .te-acts, .gate-acts) > .btn .icon {
+  width: 14px;
+  height: 14px;
+}
+.tc-more,
+.mf-more {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: calc(28px * var(--up, 1));
+  height: calc(28px * var(--up, 1));
+  border-radius: var(--r-s);
+  color: var(--muted);
+}
+:is(.tc-more, .mf-more, .port, .lv-add) > .icon {
+  scale: var(--up, 1);
+}
+.wf .tc-more {
+  opacity: 0;
+}
+:is(.tc, .tn):is(:hover, :focus-within) .tc-more {
+  opacity: 1;
+}
+:is(.tc-more, .mf-more):is(:hover, .open) {
+  background: var(--fill);
+  color: var(--fg);
+}
+/* Where an arrow to another task begins: a click adds one after it, a pull joins one that is there. */
+.port {
+  position: absolute;
+  z-index: 3;
+  bottom: calc(-13px * var(--up, 1));
+  left: calc(50% - 12px * var(--up, 1));
+  display: grid;
+  place-items: center;
+  width: calc(24px * var(--up, 1));
+  height: calc(24px * var(--up, 1));
+  border: 1px solid var(--focus);
+  border-radius: 50%;
+  background: var(--node);
+  color: var(--fg);
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity 0.12s,
+    scale 0.12s;
+  cursor: crosshair;
+}
+.port > .icon {
+  width: 14px;
+  height: 14px;
+}
+:is(.tc, .tn):is(:hover, :focus-within) > .port {
+  opacity: 1;
+  scale: 1;
+}
+.port:hover {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* -------- as a strip among the missions of a project, and as a square in a finished one */
+.tn {
+  border-radius: 12px;
+}
+.s-run.tn::before {
+  border-radius: 13px;
+}
+.tn-open {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 12px 0 11px;
+  border-radius: 11px;
+}
+.tn-text {
+  flex: 1 1 0;
+  display: grid;
+  min-width: 0;
+}
+.tn-title {
+  font-weight: 500;
+  line-height: 17px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.tn-sub {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.tn-sub > .fit {
+  flex: 1 1 0;
+}
+.tn-sub > span:not(.fit) {
+  flex: none;
+}
+.fit {
+  display: flex;
+  flex-wrap: wrap;
+  height: 1lh;
+  min-width: 0;
+  overflow: hidden;
+}
+.fit > span {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fit > [data-by]::before {
+  content: attr(data-by);
+  white-space: pre;
+}
+:is(.s-wait, .s-bad) .tn-sub {
+  color: var(--fg);
+}
+.tn-acts {
+  padding: 0 8px 8px;
+}
+.td {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid color-mix(in srgb, var(--c, var(--muted)) 30%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--c, var(--muted)) 14%, var(--node));
+  color: var(--c, var(--muted));
+}
+.td > .icon {
+  width: 14px;
+  height: 14px;
+}
+.td:hover {
+  border-color: var(--focus);
+}
+.td:is(.s-wait, .s-bad) {
+  border: 2px solid var(--meter-warn);
+}
+.td.s-bad {
+  border-color: var(--meter-bad);
+}
+.td:is(.s-todo, .s-held) {
+  border-style: dashed;
+  background: none;
+}
+.td.s-run {
+  border-color: var(--c, var(--fg));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--fg)) 22%, transparent);
+}
+
+/* A place where a task will be. */
+.soon:is(.g-card, .g-strip) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  border: 1px dashed var(--dash);
+  border-radius: 14px;
+  background: none;
+}
+.soon > i {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+.soon > span {
+  flex: 1 1 0;
+  display: grid;
+  gap: 8px;
+}
+.soon b {
+  height: 8px;
+  border-radius: 4px;
+}
+.soon b:last-child {
+  width: 60%;
+}
+.soon :is(i, b) {
+  background: linear-gradient(100deg, var(--groove) 40%, var(--fill-hover) 50%, var(--groove) 60%) 100% 0 / 240% 100%;
+  animation: glint 2.4s linear infinite;
+}
+.wf.still .soon :is(i, b) {
+  animation: none;
+}
+@keyframes glint {
+  to {
+    background-position: -140% 0;
+  }
+}
+
+/* -------- the two ends, and what was asked for in between. In a picture the ends lie flat: the way down is
+   long enough without them. */
+.te-open {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 11px 14px;
+  border-radius: 13px;
+}
+.te-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 20px;
+}
+.te-head > .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.te-head > b {
+  font-weight: 600;
+}
+.te-head > :is(.muted, .badge) {
+  margin-left: auto;
+}
+.te-head > .badge {
+  padding: 2px 8px;
+}
+.te-text {
+  white-space: pre-line;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  align-self: start;
+  overflow-wrap: anywhere;
+}
+.te-end .te-text {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.te-end.s-ok .te-text,
+.te-end.s-wait .te-text {
+  color: var(--fg);
+}
+.te-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 16px;
+}
+.te-who {
+  flex: 1 1 0;
+  display: grid;
+  min-width: 0;
+}
+.te-who > b {
+  font-weight: 500;
+}
+.te-who > span,
+.te-side {
+  color: var(--muted);
+}
+.te-side {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.te-start {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c, var(--muted)) 9%, var(--node)), var(--node) 60%);
+}
+.te-said {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+.wf .te-start > .te-open {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) 176px;
+  gap: 14px;
+  padding: 10px 14px;
+}
+.wf .te-said {
+  align-content: start;
+  gap: 4px;
+  overflow: hidden;
+}
+.wf .te-start .te-text {
+  -webkit-line-clamp: 2;
+}
+.wf .te-start .te-foot {
+  padding: 0 0 0 14px;
+  border-top: 0;
+  border-left: 1px solid var(--line);
+}
+.wf .te-start .te-who > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+.wf .te-end {
+  flex-direction: row;
+  align-items: stretch;
+}
+.wf .te-end > .te-open {
+  gap: 4px;
+  align-content: center;
+  grid-template-rows: auto auto;
+}
+.wf .te-end .te-text {
+  -webkit-line-clamp: 2;
+}
+.wf .te-end > .te-acts {
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 14px 0 0;
+}
+.wf .te-end .te-head > .badge {
+  margin-left: 0;
+}
+.te-ask {
+  border-radius: 14px 14px 14px 4px;
+}
+.te-ask .te-open {
+  gap: 2px;
+  padding: 8px 12px;
+}
+.te-ask .te-text {
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  line-height: 16px;
+}
+.te-note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 14px;
+}
+.te-end.s-ok {
+  border-color: color-mix(in srgb, var(--ok) 55%, transparent);
+  background: color-mix(in srgb, var(--ok) 7%, var(--node));
+}
+.te-end.s-wait {
+  border-color: var(--meter-warn);
+  background: color-mix(in srgb, var(--meter-warn) 8%, var(--node));
+}
+
+/* The stages before the hand-over in one row, the first pointing at the second. */
+.gate {
+  display: flex;
+  border: 1px solid var(--node-line);
+  border-radius: 14px;
+  background: var(--node);
+  box-shadow: var(--node-shadow);
+}
+.gate-one {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 14px;
+  border-radius: 13px;
+  --s: var(--muted);
+}
+.gate-one + .gate-one {
+  padding-left: 26px;
+}
+.gate-one + .gate-one::before,
+.gate-one + .gate-one::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 12px;
+  background: var(--node-line);
+  clip-path: polygon(0 0, 1px 0, 100% 50%, 1px 100%, 0 100%, calc(100% - 1px) 50%);
+}
+.gate-one + .gate-one::after {
+  display: none;
+}
+.gate-sign {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid color-mix(in srgb, var(--s) 45%, transparent);
+  border-radius: 50%;
+  color: var(--s);
+}
+.gate-words {
+  display: grid;
+  min-width: 0;
+}
+.gate-words > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gate-words > b {
+  font-weight: 500;
+}
+.gate-words > small {
+  color: var(--muted);
+}
+/* What the leader asks for is answered below its stage, which is always the last one. */
+.gate:has(> .gate-acts) {
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+.gate:has(> .gate-acts) > .gate-one {
+  height: 56px;
+}
+.gate-acts {
+  flex: 1 0 100%;
+  padding-left: 58px;
+}
+.gate-one + .gate-one ~ .gate-acts {
+  padding-left: calc(50% + 64px);
+}
+.gate:has(> .gate-acts) > .gate-one.on {
+  background: none;
+}
+.gate-one.on {
+  background: var(--hover);
+}
+.gate-one:is(:hover, .on) .gate-words > b {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.gate-one.s-run {
+  --s: var(--fg);
+}
+.gate-one.s-ok {
+  --s: var(--ok);
+}
+.gate-one.s-wait {
+  --s: var(--warn);
+}
+.gate-one.s-bad {
+  --s: var(--bad);
+}
+.gate-one:is(.s-wait, .s-bad) .gate-words > small {
+  color: var(--s);
+}
+.gate-one:is(.s-todo, .s-held, .s-skip) .gate-sign {
+  border-style: dashed;
+}
+.gate:not(:has(> :is(.s-run, .s-ok, .s-wait, .s-bad))) {
+  border-style: dashed;
+  box-shadow: none;
+}
+.gate:has(> .s-run) {
+  border-color: var(--fg);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+.gate:has(> .s-wait) {
+  border-color: var(--meter-warn);
+}
+.gate:has(> .s-bad) {
+  border-color: var(--meter-bad);
+}
+
+/* -------- a mission among others */
+.mf {
+  position: relative;
+  border: 1px solid var(--node-line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+[data-theme='dark'] .mf {
+  background: rgb(13 15 25 / 0.82);
+}
+.mf-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 60px;
+  padding: 0 40px 0 14px;
+}
+.mf-name {
+  flex: 1 1 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+/* A name may take two lines. What then has no room below it goes to a column beside it that is out of sight. */
+.mf-words {
+  flex: 1 1 0;
+  align-self: stretch;
+  display: flex;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  justify-content: center;
+  column-gap: 48px;
+  min-width: 0;
+  overflow: hidden;
+}
+.mf-words > * {
+  flex: none;
+  width: 100%;
+}
+.mf-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mf-words > .mf-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: max(1, 3.28 - var(--up, 1));
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.mf-name:hover .mf-title,
+.mp-head:hover .mf-title,
+.lv-open:is(a):hover .lv-name {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.mf-sub:not([class*='tone-']) {
+  color: var(--muted);
+}
+.mf-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.mf-act {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.mf-act > .icon {
+  width: 14px;
+  height: 14px;
+}
+.mf-more {
+  top: calc(30px - 14px * var(--up, 1));
+  right: calc(8px / var(--up, 1));
+}
+.mp {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 66%, transparent);
+}
+.mp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px 0 8px;
+}
+.mp-step {
+  position: absolute;
+  border-radius: 10px;
+  background: var(--groove);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.mp-head .mark {
+  transform: scale(0.9);
+}
+.mp-head .mf-title {
+  font-size: 12px;
+  font-weight: 500;
+}
+/* The finished missions of a line together. */
+.wf-past {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--groove) 60%, transparent);
+  font-size: 12px;
+  line-height: 20px;
+}
+.wf-past > b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wf-past > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.wf-past > button:hover {
+  background: var(--fill-hover);
+  color: var(--fg);
+}
+.fold-box {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 12px;
+  box-shadow:
+    4px 4px 0 -1px var(--node),
+    4px 4px 0 0 var(--node-line),
+    8px 8px 0 -1px var(--node),
+    8px 8px 0 0 var(--line);
+}
+.fold-box.open {
+  box-shadow: none;
+}
+.fold-box > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+.fold-box b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.fold-box i {
+  font-style: normal;
+}
+.fold-box small {
+  color: var(--muted);
+}
+:is(.fold-box, .lv-first):hover {
+  border-color: var(--focus);
+}
+
+/* -------- a line of work, the project */
+.lv {
+  flex-direction: row;
+  align-items: center;
+  padding-right: 6px;
+}
+.lv-open {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+  padding-left: 14px;
+}
+.lv-open > .icon {
+  color: var(--muted);
+}
+.lv-text {
+  display: grid;
+  min-width: 0;
+}
+.lv-name {
+  font-weight: 600;
+  line-height: 18px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.lv-text > small {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-signs {
+  position: absolute;
+  z-index: 1;
+  top: calc(-15px * var(--up, 1));
+  right: 12px;
+  display: flex;
+  gap: calc(8px * var(--up, 1));
+  padding: calc(2px * var(--up, 1)) calc(8px * var(--up, 1));
+  border: 1px solid var(--line-strong);
+  border-radius: 99px;
+  background: var(--node);
+}
+.lv-signs:empty {
+  display: none;
+}
+.lv-sign {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.lv-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(28px * var(--up, 1));
+  height: calc(28px * var(--up, 1));
+  border-radius: var(--r-s);
+  color: var(--muted);
+}
+.lv-add:hover {
+  background: var(--fill);
+  color: var(--fg);
+}
+.lv-line {
+  border-color: color-mix(in srgb, var(--fg) 26%, transparent);
+}
+.lv-line.idle {
+  border-color: var(--node-line);
+  box-shadow: none;
+}
+.lv-project {
+  padding-right: 14px;
+  border-color: color-mix(in srgb, var(--fg) 45%, transparent);
+  border-radius: 18px;
+}
+[data-theme='dark'] .lv-project {
+  box-shadow: 0 0 56px rgb(110 140 230 / 0.26);
+}
+.lv-project .lv-name {
+  font-size: 16px;
+  line-height: 20px;
+}
+.lv-project .lv-open > .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--fg);
+}
+.lv-root {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  border-color: color-mix(in srgb, var(--fg) 26%, transparent);
+}
+.lv-root .lv-open {
+  flex: none;
+  height: 64px;
+  padding-right: 12px;
+}
+.lv-memory {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 4px;
+  min-height: 0;
+  margin: 0 8px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--groove);
+  overflow: hidden;
+}
+.wf .lv-root {
+  flex-direction: row;
+}
+.wf .lv-root > .lv-open {
+  flex: 0 0 236px;
+  height: auto;
+}
+.wf .lv-root > .lv-memory {
+  margin: 8px;
+}
+.wf .lv-memory-text {
+  -webkit-line-clamp: 3;
+}
+.lv-memory:hover {
+  background: var(--fill-hover);
+}
+.lv-memory-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.lv-memory-text {
+  font-size: 12px;
+  line-height: 16px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.lv-first {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  border-style: dashed;
+  box-shadow: none;
+}
+.lv-first > .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+/* -------- what is pointed at with all it depends on; what was looked for; what an arrow can go to */
+.lit .wf-n:not(.kin),
+.linking .wf-n:not(.can) {
+  opacity: 0.34;
+}
+.lit .lk:not(.kin),
+.lit .wf-dot,
+.linking .lk {
+  opacity: 0.18;
+}
+.wf-n.flash::after {
+  content: '';
+  position: absolute;
+  inset: calc(-6px * var(--up));
+  border: calc(2px * var(--up)) solid var(--fg);
+  border-radius: 20px;
+  animation: found 1.5s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes found {
+  0% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+  25%,
+  60% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.linking .can > * {
+  outline: 2px dashed var(--focus);
+  outline-offset: 4px;
+}
+.linking .aim > * {
+  outline: 2px solid var(--fg);
+}
+
+/* -------- a step back: words grow against the zoom, and what no longer fits its box goes to a column
+   beside it that is out of sight. The last line goes first. */
+.wf[data-lod='soft'] :is(.tc-open, .tn-text, .te-open, .lv-text, .fold-box > span:last-child) {
+  display: flex;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  column-gap: 48px;
+  overflow: hidden;
+}
+.wf[data-lod='soft'] :is(.tc-open, .tn-text, .te-open, .lv-text, .fold-box > span:last-child) > * {
+  flex: none;
+  width: 100%;
+}
+.wf[data-lod='soft'] :is(.tn-text, .lv-text, .fold-box > span:last-child) {
+  flex: 1 1 0;
+  align-self: stretch;
+  justify-content: center;
+}
+.wf[data-lod='mid'] .lv-text {
+  flex: 1 1 0;
+  align-self: stretch;
+  display: flex;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  justify-content: center;
+  column-gap: 48px;
+  overflow: hidden;
+}
+.wf[data-lod='mid'] .lv-text > * {
+  flex: none;
+  width: 100%;
+}
+.wf[data-lod='soft'] .tc-open {
+  justify-content: space-between;
+  row-gap: 6px;
+  padding-block: 10px 9px;
+}
+.wf[data-lod='soft'] :is(.tc-line, .tc-line > code, .tc-foot, .tn-sub, .te-head, .te-foot, .te-note, .mf-sub, .mf-count, .fold-box small, .lv-memory-head, .lv-memory-text) {
+  font-size: calc(12px * var(--up));
+  line-height: 1.25;
+}
+.wf[data-lod='soft'] .te-text {
+  font-size: calc(12px * var(--up));
+  line-height: 1.25;
+  -webkit-line-clamp: calc(5 - 2 * var(--up));
+}
+.wf[data-lod='soft'] .te-start .te-text {
+  font-size: calc(14px * var(--up));
+  line-height: 1.3;
+  -webkit-line-clamp: calc(4.4 - 2.3 * var(--up));
+}
+.wf[data-lod='soft'] .te.te-start > .te-open {
+  display: grid;
+}
+.wf[data-lod='soft'] .te-start .te-head {
+  font-size: calc(12px * var(--up));
+  line-height: 1.25;
+}
+/* How long a finished plan took gives way to what it came to. */
+.wf[data-lod='soft'] .te-start.s-ok .te-side {
+  display: none;
+}
+.wf[data-lod='soft'] .te-end .te-text {
+  -webkit-line-clamp: calc(4.3 - 2.2 * var(--up));
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .te.te-start > .te-open {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.wf[data-lod='mid'] .te-start .te-head {
+  display: none;
+}
+.wf[data-lod='soft'] :is(.te-ask .te-text, .tc-line.tall) {
+  -webkit-line-clamp: calc(4.4 - 2 * var(--up));
+}
+.wf[data-lod='soft'] .te-open {
+  row-gap: 4px;
+}
+.wf[data-lod='soft'] .lv-memory-text {
+  -webkit-line-clamp: calc(5.2 - 2.5 * var(--up));
+}
+.wf[data-lod='soft'] .corner {
+  width: max(16px, calc(13px * var(--up)));
+  height: max(16px, calc(13px * var(--up)));
+}
+.wf[data-lod='soft'] .corner > .icon {
+  width: max(12px, calc(10px * var(--up)));
+  height: max(12px, calc(10px * var(--up)));
+}
+.wf[data-lod='soft'] .tc-more:not(:hover, .open) {
+  background: inherit;
+}
+.wf[data-lod='soft'] .lv-line {
+  padding-right: 10px;
+}
+.wf[data-lod='soft'] .lv-line > .lv-add {
+  position: absolute;
+  z-index: 2;
+  top: calc(50% - 14px * var(--up));
+  right: 4px;
+  background: var(--node);
+  opacity: 0;
+}
+.wf[data-lod='soft'] .lv-line > .lv-add + .lv-add {
+  right: calc(4px + 28px * var(--up));
+}
+.wf[data-lod='soft'] .lv-line:is(:hover, :focus-within) > .lv-add {
+  opacity: 1;
+}
+
+/* -------- from further away: names and states; then names alone. */
+.wf:is([data-lod='mid'], [data-lod='far']) :is(.tc-line, .tc-foot, .tc-bar, .tc-more, .port, .tn-sub, .te-foot, .te-note, .mf-sub, .mf-count, .mf-more, .lv-add, .fold-box small, .lv-text .fit > [data-by], .lk-cut) {
+  display: none;
+}
+.wf:not([data-lod='near']) :is(.tc-title, .tn-title, .mf-title) {
+  font-size: calc(14px * var(--up));
+  line-height: 1.2;
+}
+.wf:not([data-lod='near']) :is(.tc-title, .tn-title, .mf-title, .lv-name, .fold-box b) {
+  margin-bottom: -0.1em;
+  padding-bottom: 0.1em;
+}
+/* Names of the levels grow no further than their boxes hold. */
+.wf:not([data-lod='near']) :is(.lv-name, .lv-first > span) {
+  font-size: min(28px, calc(14px * var(--up)));
+  line-height: 1.2;
+}
+.wf:is([data-lod='soft'], [data-lod='mid']) .lv-project .lv-name {
+  font-size: min(24px, calc(16px * var(--up)));
+}
+.wf:not([data-lod='near']) .fold-box b {
+  font-size: min(21px, calc(14px * var(--up)));
+  line-height: 1.2;
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .tc-open {
+  grid-template-rows: 1fr;
+  align-content: center;
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .tc-title {
+  -webkit-line-clamp: 3;
+}
+.wf[data-lod='mid'] .tn-title {
+  font-size: min(24px, calc(14px * var(--up)));
+}
+.wf[data-lod='mid'] .te-end .te-text {
+  -webkit-line-clamp: 1;
+}
+.wf[data-lod='mid'] .face {
+  width: calc(26px * var(--up));
+  height: calc(26px * var(--up));
+  border-radius: calc(8px * var(--up));
+}
+.wf[data-lod='mid'] .face > .icon {
+  width: calc(14px * var(--up));
+  height: calc(14px * var(--up));
+}
+.wf[data-lod='mid'] .corner {
+  width: calc(13px * var(--up));
+  height: calc(13px * var(--up));
+}
+.wf[data-lod='mid'] .corner > .icon {
+  width: calc(10px * var(--up));
+  height: calc(10px * var(--up));
+}
+.wf:is([data-lod='soft'], [data-lod='mid']) .tn-open {
+  gap: 10px;
+  padding: 0 8px;
+}
+.wf:is([data-lod='soft'], [data-lod='mid']) .lv-text > small {
+  font-size: min(21px, calc(13.5px * var(--up)));
+  line-height: 1.25;
+}
+.wf[data-lod='mid'] .lv-line .lv-name {
+  -webkit-line-clamp: max(1, 3.4 - var(--up));
+}
+.wf[data-lod='mid'] :is(.lv-memory-head, .lv-memory-text) {
+  font-size: calc(13px * var(--up));
+  line-height: 1.3;
+}
+.wf[data-lod='mid'] .lv-memory-text {
+  -webkit-line-clamp: 2;
+}
+.wf:is([data-lod='soft'], [data-lod='mid']) .lv-memory-head {
+  white-space: nowrap;
+}
+/* Where the command an agent asks to run cannot be read any more, the way to it is there instead of the answers. */
+.btn.see-ask,
+.wf[data-lod='mid'] :is(.tc-acts, .tn-acts, .gate-acts):has(> .see-ask) > .btn:not(.see-ask) {
+  display: none;
+}
+.wf[data-lod='mid'] :is(.tc-acts, .tn-acts, .gate-acts) > .btn.see-ask {
+  display: inline-flex;
+}
+.wf[data-lod='soft'] .asks .tn-title {
+  -webkit-line-clamp: 1;
+}
+/* A second button that does not fit goes to a second line, which is not shown. */
+.wf:is([data-lod='soft'], [data-lod='mid']) :is(.tc-acts, .tn-acts, .gate-acts) {
+  flex-wrap: wrap;
+  row-gap: 12px;
+  height: 40px;
+  padding-bottom: 8px;
+  overflow: hidden;
+}
+.wf:is([data-lod='soft'], [data-lod='mid']) :is(.tc-acts, .tn-acts, .gate-acts) > .btn {
+  flex: none;
+}
+.wf:is([data-lod='soft'], [data-lod='mid']) :is(.tc-acts, .tn-acts, .te-acts, .gate-acts, .mf-head) > .btn {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: min(22px, calc(12px * var(--up)));
+  line-height: 30px;
+}
+.wf:is([data-lod='soft'], [data-lod='mid']) :is(.tc-acts, .tn-acts, .te-acts, .gate-acts, .mf-head) > .btn > .icon {
+  display: none;
+}
+.wf[data-lod='far'] :is(.lv-text > small, .lv-memory, .tc-acts, .tn-acts, .te-acts, .gate-acts, .mf-act) {
+  display: none;
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .te-open {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .te-head {
+  font-size: calc(13px * var(--up));
+  line-height: 1.2;
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .te-head > :is(.muted, .badge) {
+  display: none;
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .te-text {
+  font-size: calc(12px * var(--up));
+  line-height: 1.25;
+  -webkit-line-clamp: 2;
+}
+.wf:not([data-lod='near']) .gate-words > b {
+  font-size: min(26px, calc(13px * var(--up)));
+  line-height: 1.2;
+}
+.wf[data-lod='soft'] .gate-words > small {
+  font-size: min(16px, calc(12px * var(--up)));
+  line-height: 1.2;
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .gate-words > small {
+  display: none;
+}
+.wf:not([data-lod='near']) .wf-past {
+  font-size: min(23px, calc(12px * var(--up)));
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .wf-past > button {
+  display: none;
+}
+.wf:not([data-lod='near']) .lv-sign {
+  font-size: calc(13px * var(--up));
+  line-height: 1.2;
+}
+.wf:not([data-lod='near']) .lv-sign > .icon {
+  width: calc(12px * var(--up));
+  height: calc(12px * var(--up));
+}
+.wf:not([data-lod='near']) .mp .mf-title {
+  font-size: min(20px, calc(12px * var(--up)));
+}
+.wf[data-lod='far'] :is(.tc, .tn) .face,
+.wf[data-lod='far'] .lv-open > .icon,
+.wf[data-lod='far'] .te-head > .icon,
+.wf[data-lod='far'] .te-text {
+  display: none;
+}
+.wf[data-lod='far'] :is(.tc, .tn) {
+  background: color-mix(in srgb, var(--c, var(--muted)) 16%, var(--node));
+}
+.wf[data-lod='far'] .tn-title {
+  display: none;
+}
+.wf[data-lod='far'] :is(.tc, .tn).s-wait {
+  background: color-mix(in srgb, var(--meter-warn) 45%, var(--node));
+}
+.wf[data-lod='far'] :is(.tc, .tn).s-bad {
+  background: color-mix(in srgb, var(--meter-bad) 45%, var(--node));
+}
+.wf[data-lod='far'] :is(.tc, .tn).s-run {
+  background: color-mix(in srgb, var(--c, var(--fg)) 55%, var(--node));
+}
+.wf[data-lod='far'] :is(.tc, .tn):is(.s-todo, .s-held) {
+  background: none;
+}
+/* A name in two lines needs more than the box of a line has; the rows are far enough apart for it. */
+.wf[data-lod='far'] :is(.lv-line, .lv-project) {
+  top: 50%;
+  height: auto;
+  min-height: 100%;
+  padding-right: 0;
+  transform: translateY(-50%);
+}
+.wf[data-lod='far'] :is(.lv-line, .lv-project) .lv-open {
+  height: auto;
+  padding: 4px 10px;
+}
+.wf[data-lod='far'] :is(.lv-line, .lv-project) .lv-name {
+  font-size: min(38px, calc(14px * var(--up)));
+  line-height: 1.1;
+}
+.wf[data-lod='far'] :is(.lv-first > span, .fold-box:not(.empties) i) {
+  display: none;
+}
+.wf[data-lod='far'] .lv-first > .icon {
+  width: 28px;
+  height: 28px;
+  margin: auto;
+}
+.wf[data-lod='far'] .fold-box b {
+  font-size: 30px;
+}
+.wf[data-lod='far'] .fold-box.empties b {
+  font-size: 26px;
+}
+.wf[data-lod='far'] .fold-box > .icon {
+  display: none;
+}
+.wf[data-lod='far'] .fold-box > .mark {
+  transform: scale(1.4);
+}
+/* A finished mission: its name, and its tasks as a row of dots at the foot. */
+.wf[data-lod='far'] .mp-head {
+  align-items: flex-start;
+  height: auto;
+  padding: 4px 8px 0 10px;
+}
+.wf[data-lod='far'] .mp-head .mark {
+  display: none;
+}
+.wf[data-lod='far'] .mp .mf-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 26px;
+  line-height: 1.05;
+  white-space: normal;
+}
+.wf[data-lod='far'] .mp > .mf-in {
+  top: auto !important;
+  bottom: 5px;
+  transform: scale(0.42);
+  transform-origin: 0 100%;
+}
+
+/* -------- what lies over the picture */
+.wf-float {
+  z-index: 5;
+  cursor: default;
+}
+.wf-top {
+  position: absolute;
+  top: 12px;
+  left: 24px;
+  right: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.wf-top > * {
+  pointer-events: auto;
+}
+.wf-here,
+.wf-chips,
+.wf-tools,
+.wf-zoom,
+.wf-mini {
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(8px);
+}
+.wf-chips,
+.wf-tools,
+.wf-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+}
+.wf-chips:empty {
+  display: none;
+}
+.wf-chip,
+.wf-tool,
+.wf-percent {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: background-color 0.15s;
+}
+:is(.wf-chip, .wf-tool, .wf-percent):hover {
+  background: var(--groove);
+  color: var(--fg);
+}
+.wf-chip > b {
+  color: var(--fg);
+  font-weight: 600;
+}
+.wf-tool > .icon {
+  width: 18px;
+  height: 18px;
+}
+.wf-tool.on {
+  background: var(--fill-hover);
+  color: var(--fg);
+}
+.wf-tools > .seg {
+  margin-right: 2px;
+}
+.wf-percent {
+  min-width: 48px;
+  padding: 0 4px;
+  font-size: 12px;
+}
+.wf-here {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 14px 0 4px;
+  max-width: min(480px, 100%);
+}
+.wf-left {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.wf-foot {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 720px) minmax(0, 1fr);
+  align-items: end;
+  gap: 16px;
+  pointer-events: none;
+}
+.wf-foot > .wf-box,
+.wf-corner > * {
+  pointer-events: auto;
+}
+.wf-box {
+  min-width: 0;
+}
+.wf-box:empty {
+  height: 40px;
+}
+.wf-box .give {
+  box-shadow: var(--shadow-pop);
+}
+.wf-corner {
+  position: relative;
+  height: 40px;
+}
+.wf-corner > .wf-mini {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+.wf-corner.end {
+  display: flex;
+  justify-content: flex-end;
+}
+.wf-mini {
+  padding: 8px;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+.wf-mini[data-off] {
+  opacity: 0;
+  pointer-events: none;
+}
+.wf-mini svg {
+  display: block;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.wf-mini rect {
+  fill: color-mix(in srgb, var(--muted) 38%, transparent);
+}
+.wf-mini .m-ok {
+  fill: color-mix(in srgb, var(--ok) 55%, transparent);
+}
+.wf-mini .m-run {
+  fill: var(--fg);
+}
+.wf-mini .m-wait {
+  fill: var(--meter-warn);
+}
+.wf-mini .m-bad {
+  fill: var(--meter-bad);
+}
+.wf-mini .m-box {
+  fill: color-mix(in srgb, var(--muted) 18%, transparent);
+}
+.wf-mini .m-wait.m-box,
+.wf-mini .m-box.m-wait {
+  fill: color-mix(in srgb, var(--meter-warn) 26%, transparent);
+}
+.wf-mini #wf-eye {
+  fill: var(--ring);
+  stroke: var(--fg);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.wf-pop {
+  position: absolute;
+  /* Over the box to give work in, the search and the small map. */
+  z-index: 7;
+  width: 0;
+  height: 0;
+}
+
+/* -------- the whole window for the picture */
+.frame.full {
+  grid-template-columns: minmax(0, 1fr);
+}
+.frame.full > .side,
+.frame.full > .side-shade,
+.frame.full .body > .top,
+.frame.full .page.fill > :not(.wf) {
+  display: none;
+}
+.frame.full .page.fill {
+  padding-top: 0;
+}
+.frame.full .page.fill > .wf {
+  margin-top: 0;
+}
+
+/* -------- behind "Chi tiết" */
+.detail-pop.pop {
+  width: 400px;
+  padding: 0;
+}
+.detail {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+}
+.detail > section {
+  display: grid;
+  gap: 8px;
+}
+.detail-goal {
+  max-height: 200px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.detail-spend {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+}
+.detail-set {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.detail-set.detail-set {
+  gap: 16px;
+}
+.detail-switch {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.detail-switch > span {
+  flex: 1 1 0;
+  display: grid;
+  gap: 2px;
+}
+.more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+.more > summary > .icon {
+  transition: rotate 0.15s;
+}
+.more[open] > summary > .icon {
+  rotate: 90deg;
+}
+.more > :not(summary) {
+  margin-top: 8px;
+}
+.out {
+  max-height: 320px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--r-s);
+  background: var(--groove);
+  font: 12px/18px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.points {
+  display: grid;
+  gap: 8px;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+/* -------- the same as a tree that runs down the page */
+.tree-wrap {
+  --node: var(--surface);
+  --node-line: var(--line-strong);
+  --node-shadow: 0 1px 2px rgb(24 24 24 / 0.05);
+  --up: 1;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.tree-wrap > .wf-chips {
+  justify-self: start;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tree {
+  display: grid;
+}
+.tree li {
+  position: relative;
+  min-width: 0;
+  --lk: var(--base);
+}
+.tree-wrap .k-ok {
+  --lk: color-mix(in srgb, var(--ok) 60%, var(--bg));
+}
+.tree-wrap .k-live {
+  --lk: var(--fg);
+}
+.tree-wrap .k-wait {
+  --lk: var(--meter-warn);
+}
+.tree-wrap .k-bad {
+  --lk: var(--meter-bad);
+}
+.tree-wrap .k-ready {
+  --lk: var(--muted);
+}
+/* One step after the other: a short line with a tip into the next. */
+.tree > li:not(.first) {
+  padding-top: 26px;
+}
+.tree > li:not(.first)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 28px;
+  height: 24px;
+  border-left: 2px solid var(--lk);
+}
+.tree > li:not(.first)::after {
+  content: '';
+  position: absolute;
+  top: 15px;
+  left: 25px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--lk);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+.tree > .k-todo:not(.first)::before {
+  border-left-style: dotted;
+}
+.tree > .tree-many::after {
+  display: none;
+}
+.tree-many > p {
+  padding: 0 0 8px 44px;
+}
+.tree-many > ul {
+  display: grid;
+  gap: 12px;
+}
+.tree-many > ul > li {
+  padding-left: 44px;
+}
+.tree-many > ul > li::before {
+  content: '';
+  position: absolute;
+  top: -14px;
+  left: 28px;
+  width: 14px;
+  height: 46px;
+  border: solid var(--lk);
+  border-width: 0 0 2px 2px;
+  border-bottom-left-radius: 10px;
+}
+.tree-many > ul > li:first-child::before {
+  top: -26px;
+  height: 58px;
+}
+.tree-many > ul > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 20px;
+  bottom: 0;
+  left: 28px;
+  border-left: 2px solid var(--base);
+}
+.tree .tc {
+  min-height: 112px;
+}
+.tree :is(.te-start, .te-end) {
+  min-height: 112px;
+}
+/* The name of a mission first; what it waits for stands below it. */
+.tree-sub .mf-head {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 60px;
+  padding-block: 10px;
+}
+.tree-sub .mf-name {
+  flex: 1 1 60%;
+}
+.tree-sub .mf-act {
+  order: 1;
+  min-height: 32px;
+  margin-left: 44px;
+}
+.tree .gate {
+  min-height: 56px;
+}
+.tree .soon {
+  height: 72px;
+}
+.tree-lines {
+  display: grid;
+  gap: 24px;
+}
+.tree-lines .lv-line,
+.tree-lines .lv-project {
+  height: 64px;
+}
+.tree-sub {
+  display: grid;
+  padding-left: 22px;
+}
+.tree-sub > li {
+  position: relative;
+  min-width: 0;
+  padding: 12px 0 0 22px;
+  --mid: 36px;
+}
+.tree-sub > .big {
+  --mid: 42px;
+}
+.tree-sub > li:has(> .mp) {
+  --mid: 28px;
+}
+.tree-sub > li::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 18px;
+  height: var(--mid);
+  border: solid var(--lk, var(--base));
+  border-width: 0 0 2px 2px;
+  border-bottom-left-radius: 10px;
+}
+.tree-sub > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-left: 2px solid var(--base);
+}
+.tree-sub .fold-box {
+  width: 160px;
+  height: 48px;
+}
+.tree-sub .lv-first {
+  width: 100%;
+  min-height: 48px;
+  padding-block: 8px;
+}
+.tree-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 14px 12px;
+}
+.mp .tree-dots {
+  padding: 0 10px 10px;
+}
+.tree-told {
+  display: grid;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+.tree-told .tn {
+  min-height: 60px;
+}
+.tree-told .tn-open {
+  flex: 1 0 auto;
+  padding-block: 8px;
+}
+.tree-lines .lv-root {
+  height: auto;
+}
+.tree-lines .lv-memory {
+  flex: none;
+}
+
+/* A finger has no hover: what it can press is always there. */
+@media (hover: none) {
+  .wf .tc-more {
+    opacity: 1;
+  }
+  .port {
+    display: none;
+  }
+}
+
+@container page (max-width: 1080px) {
+  .tabs-spend {
+    display: none;
+  }
+  .wf-foot {
+    grid-template-columns: 0 minmax(0, 1fr) auto;
+    gap: 0 12px;
+  }
+  .wf-corner > .wf-mini {
+    bottom: 68px;
+  }
+}
+@container page (max-width: 860px) {
+  .wf-chip > span {
+    display: none;
+  }
+  .wf-tool > span {
+    display: none;
+  }
+}
+@container page (max-width: 640px) {
+  .page-foot {
+    margin: auto -16px -32px;
+    padding: 16px 16px 12px;
+  }
+  .mission-head {
+    flex-wrap: wrap;
+  }
+  .mission-head > div:first-of-type {
+    flex-basis: calc(100% - 56px);
+  }
+  .tabs-row {
+    flex-wrap: wrap;
+    gap: 0;
+    box-shadow: none;
+  }
+  .tabs-row > .tabs {
+    flex-basis: 100%;
+    box-shadow: inset 0 -1px 0 var(--line-strong);
+  }
+  .tabs-side {
+    padding-top: 8px;
+    margin-left: -12px;
+  }
+  .detail-pop.pop {
+    right: auto;
+    left: 12px;
+    width: calc(100vw - 32px);
+  }
+}

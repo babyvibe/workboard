@@ -1,0 +1,1135 @@
+/* Type, controls and the small parts every screen is built from. Text is 12, 14, 16, 18 or 20px;
+   distances are 4, 8, 12, 16, 20, 24, 32 or 40px. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 14px/20px var(--font);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+h1,
+h2,
+h3,
+p,
+ol,
+ul,
+pre,
+figure {
+  margin: 0;
+  padding: 0;
+}
+h1 {
+  font: 600 20px/28px var(--font);
+}
+h2 {
+  font: 600 16px/24px var(--font);
+}
+h3 {
+  font: 600 14px/20px var(--font);
+}
+p {
+  text-wrap: pretty;
+}
+ul,
+ol {
+  list-style: none;
+}
+strong,
+b {
+  font-weight: 600;
+}
+small {
+  font-size: 12px;
+  line-height: 16px;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-ligatures: none;
+}
+code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--groove);
+  overflow-wrap: anywhere;
+}
+/* Only for people who move with the keyboard. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+*:hover,
+*:focus-within {
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.icon {
+  flex: none;
+  display: block;
+}
+.icon.l {
+  width: 20px;
+  height: 20px;
+}
+.icon.s {
+  width: 12px;
+  height: 12px;
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* -------- words */
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 12px;
+  line-height: 16px;
+}
+.tone-ok {
+  color: var(--ok);
+}
+.tone-warn {
+  color: var(--warn);
+}
+.tone-bad {
+  color: var(--bad);
+}
+.link {
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.link:hover {
+  text-decoration-color: currentColor;
+}
+.clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.path {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.stack {
+  display: grid;
+  gap: 12px;
+}
+.stack.tight {
+  gap: 4px;
+}
+[hidden] {
+  display: none !important;
+}
+
+/* -------- buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 500;
+  text-align: center;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+.btn:hover:not(:disabled) {
+  background: var(--press);
+}
+.btn:disabled {
+  opacity: 0.5;
+}
+.btn.busy:disabled {
+  opacity: 1;
+}
+.btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+.btn.secondary {
+  border-color: transparent;
+  background: var(--fill);
+}
+.btn.secondary:hover:not(:disabled) {
+  background: var(--fill-hover);
+}
+.btn.ghost {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.btn.ghost:hover:not(:disabled) {
+  background: var(--groove);
+  color: var(--fg);
+}
+.btn.danger {
+  border-color: transparent;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+}
+.btn.small {
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: var(--r-s);
+}
+/* A button inside a sentence. */
+.btn.as-link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.btn.as-link > span {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  white-space: normal;
+}
+.btn.icon-only {
+  width: 40px;
+  padding: 0;
+}
+.btn.icon-only.small {
+  width: 32px;
+}
+
+/* -------- fields */
+.input,
+.textarea,
+.select {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--fg);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.textarea {
+  display: block;
+  min-height: 96px;
+  resize: vertical;
+}
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.input:focus,
+.textarea:focus,
+.select:focus-visible,
+.select:open {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.input:disabled,
+.textarea:disabled,
+.select:disabled {
+  opacity: 0.5;
+}
+.select {
+  appearance: none;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding-right: 36px;
+  background: var(--surface)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23808796' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E")
+    no-repeat right 12px center;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.select.small,
+.input.small {
+  min-height: 32px;
+  padding-block: 5px;
+  border-radius: var(--r-s);
+}
+.select.wide {
+  width: 100%;
+}
+.select option {
+  background: var(--overlay);
+  color: var(--fg);
+}
+@supports (appearance: base-select) {
+  .select,
+  .select::picker(select) {
+    appearance: base-select;
+  }
+  /* A choice longer than the field stops before the arrow. */
+  .select {
+    align-items: center;
+    text-align: left;
+    white-space: nowrap;
+    overflow: clip;
+    overflow-clip-margin: content-box;
+  }
+  .select::picker-icon {
+    display: none;
+  }
+  .select::picker(select) {
+    margin-block: 8px;
+    padding: 4px;
+    max-height: 332px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-l);
+    background: var(--overlay);
+    box-shadow: var(--shadow-pop);
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  .select option {
+    min-height: 40px;
+    padding: 10px 12px;
+    border-radius: var(--r);
+    background: none;
+  }
+  .select option + option {
+    margin-top: 4px;
+  }
+  .select option:is(:hover, :focus-visible) {
+    background: var(--hover);
+    outline: none;
+  }
+  .select option:checked {
+    font-weight: 500;
+  }
+  .select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    padding-left: 12px;
+  }
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+.field > span:first-child,
+.label {
+  font-weight: 500;
+}
+.field > small {
+  color: var(--muted);
+}
+
+.check {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.check > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.check small {
+  color: var(--muted);
+}
+.check input {
+  appearance: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface) center / 14px no-repeat;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.check input[type='radio'] {
+  border-radius: 50%;
+}
+.check input[type='checkbox']:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 7.4 2.6 2.6L11 4.4'/%3E%3C/svg%3E");
+}
+[data-theme='dark'] .check input[type='checkbox']:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%2305060f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 7.4 2.6 2.6L11 4.4'/%3E%3C/svg%3E");
+}
+.check input[type='radio']:checked {
+  border: 6px solid var(--primary);
+}
+.check input:disabled {
+  opacity: 0.5;
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 24px;
+  margin: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--muted) 40%, transparent);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+  transition: translate 0.15s;
+}
+.switch:checked {
+  background: var(--primary);
+}
+.switch:checked::after {
+  translate: 20px 0;
+  background: var(--on-primary);
+}
+.switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.range {
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+.range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--primary) var(--at, 50%), var(--groove) var(--at, 50%));
+}
+.range::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--groove);
+}
+.range::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border: 6px solid var(--primary);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.range::-moz-range-thumb {
+  width: 8px;
+  height: 8px;
+  border: 6px solid var(--primary);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+/* A few exclusive choices as cards, each with its reason. */
+.choices {
+  display: grid;
+  gap: 8px;
+}
+.choices .check {
+  padding: 12px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.choices .check:has(input:checked) {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+/* -------- cards and lists */
+.card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+.card > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+.card > header > :is(h2, h3, .grow) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.card > header p {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.count {
+  color: var(--muted);
+  font-weight: 400;
+}
+/* Rows of one kind share one frame. */
+.card.list {
+  padding: 16px 8px 8px;
+}
+.card.list > header {
+  margin: 0 0 8px;
+  padding: 0 12px;
+}
+.card.list > footer {
+  padding: 4px 12px 8px;
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: var(--r);
+  color: inherit;
+}
+.item + .item {
+  margin-top: 2px;
+}
+:is(a, button).item,
+.item.click {
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+:is(a, button).item:hover,
+.item.click:hover {
+  background: var(--hover);
+}
+.item .body {
+  flex: 1 1 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.item .title {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item .sub {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item .meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.lead {
+  flex: none;
+  color: var(--muted);
+}
+
+/* Settings and details: rows divided by a line, the words left, the control right. */
+.rows {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+.set {
+  display: flex;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 16px 20px;
+}
+.set + .set {
+  border-top: 1px solid var(--line);
+}
+.set > .about {
+  flex: 1 1 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.set > .about small,
+.set > .about p {
+  color: var(--muted);
+}
+.set > .about strong {
+  font-weight: 500;
+}
+.set > .select {
+  width: 208px;
+  flex: none;
+}
+.set.tall {
+  display: grid;
+  gap: 12px;
+}
+
+/* -------- one state in words: badge, chip, dot */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--idle-bg);
+  color: var(--idle);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px var(--badge-ring);
+}
+.badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.badge:has(> .icon)::before {
+  display: none;
+}
+.badge > .icon {
+  width: 12px;
+  height: 12px;
+}
+.badge.t-ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.badge.t-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.badge.t-bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+/* The state of a task or a request as a round mark. */
+.mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.mark .icon {
+  width: 14px;
+  height: 14px;
+}
+.mark.k-todo::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 60%, transparent);
+  border-radius: 50%;
+}
+.mark.k-held::before {
+  border-style: dashed;
+}
+.mark.t-ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.mark.t-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.mark.t-bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.mark.t-idle {
+  background: var(--idle-bg);
+}
+.mark.big {
+  width: 32px;
+  height: 32px;
+}
+.mark.big .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Who does the work: the provider's mark, then the model in plain words. */
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.who > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.glyphs {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--groove);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.chip img {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+:is(a, button).chip:hover {
+  background: var(--fill-hover);
+}
+.chip .x {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -4px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.chip .x:hover {
+  color: var(--fg);
+}
+
+/* -------- meters */
+.meter {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--groove);
+  overflow: hidden;
+}
+.meter.thin {
+  height: 4px;
+}
+.meter > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 0.3s;
+}
+.meter.t-warn > i {
+  background: var(--meter-warn);
+}
+.meter.t-bad > i {
+  background: var(--meter-bad);
+}
+.meter.t-ok > i {
+  background: var(--ok);
+}
+
+/* -------- a state that lasts, said inside the page */
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+.notice > .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+.notice > .text {
+  flex: 1 1 280px;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notice > .text > strong {
+  font-weight: 500;
+}
+.notice > .text > :is(p, div, ul) {
+  color: color-mix(in srgb, var(--fg) 80%, transparent);
+}
+.notice > .text > div > .small {
+  color: color-mix(in srgb, var(--fg) 62%, transparent);
+}
+.notice > .acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.notice .btn {
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: var(--r-s);
+}
+.notice.t-warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+.notice.t-warn > .icon,
+.notice.t-warn > .text > strong {
+  color: var(--warn);
+}
+.notice.t-bad {
+  border-color: var(--bad-line);
+  background: var(--bad-bg);
+}
+.notice.t-bad > .icon,
+.notice.t-bad > .text > strong {
+  color: var(--bad);
+}
+.notice.t-ok > .icon {
+  color: var(--ok);
+}
+.notice.flat {
+  padding: 12px 16px;
+  border-radius: var(--r);
+}
+
+.empty {
+  padding: 24px 12px;
+  color: var(--muted);
+  text-align: center;
+  text-wrap: balance;
+}
+.empty h1 {
+  color: var(--fg);
+}
+.empty .btn {
+  margin-top: 12px;
+}
+.empty > .acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 8px;
+}
+
+/* -------- tabs */
+.tabs {
+  display: flex;
+  gap: 24px;
+  min-width: 0;
+  box-shadow: inset 0 -1px 0 var(--line-strong);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs > :is(a, button) {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.15s;
+}
+.tabs > :is(a, button):hover {
+  color: var(--fg);
+}
+.tabs > .on {
+  color: var(--fg);
+  box-shadow: inset 0 -2px 0 var(--fg);
+}
+.seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--groove);
+}
+.seg > button {
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: var(--r-s);
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.seg > button:hover {
+  color: var(--fg);
+}
+.seg > .on {
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+[data-theme='dark'] .seg > .on {
+  background: var(--fill-hover);
+}
+.seg.small {
+  padding: 3px;
+  border-radius: var(--r-s);
+}
+.seg.small > button {
+  min-height: 0;
+  padding: 3px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+}
+.seg.small > button:hover,
+.seg.small > .on {
+  color: var(--fg);
+}
+.seg.small > .on {
+  font-weight: 500;
+}
+
+/* -------- menus */
+.pop-wrap {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+.pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  right: 0;
+  width: max-content;
+  min-width: 208px;
+  max-width: min(384px, calc(100vw - 32px));
+  /* What hangs under the tabs of a page still fits into a low window. */
+  max-height: min(640px, max(100dvh - 208px, min(560px, 100dvh - 88px)));
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-l);
+  background: var(--overlay);
+  box-shadow: var(--shadow-pop);
+  transform-origin: top right;
+  animation: pop-in 0.15s ease-out;
+}
+.pop.left {
+  right: auto;
+  left: 0;
+  transform-origin: top left;
+}
+.pop.up {
+  top: auto;
+  bottom: calc(100% + 8px);
+  transform-origin: bottom right;
+}
+/* No room on its usual side: place() in app.js turns it over. */
+.pop.pop.turned-up {
+  top: auto;
+  bottom: calc(100% + 8px);
+  transform-origin: bottom right;
+}
+.pop.pop.turned-down {
+  top: calc(100% + 8px);
+  bottom: auto;
+  transform-origin: top right;
+}
+.pop[data-leaving] {
+  animation: pop-out 0.1s ease-in forwards;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.95);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.95);
+  }
+}
+.pop-title {
+  padding: 12px 12px 8px;
+  font-weight: 600;
+}
+.pop hr {
+  height: 1px;
+  margin: 4px -4px;
+  border: 0;
+  background: var(--line);
+}
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--r);
+  transition: background-color 0.15s;
+}
+.opt + .opt {
+  margin-top: 4px;
+}
+.opt:hover:not(:disabled) {
+  background: var(--hover);
+}
+.opt:disabled {
+  opacity: 0.5;
+}
+.opt > .icon {
+  color: var(--muted);
+}
+.opt > .text {
+  flex: 1 1 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.opt > .text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.opt small {
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.opt.on > .text > span {
+  font-weight: 500;
+}
+.opt.on > .icon.tick {
+  color: var(--fg);
+}
+.opt.danger:hover {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.opt.danger:hover > .icon {
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  /* A spinner that stands still says nothing: it keeps turning, slowly. */
+  .spin {
+    animation: spin 3s linear infinite !important;
+  }
+}

@@ -1,0 +1,679 @@
+/* The panel beside the page: a task, or a run of the leader. Over a picture it lies on top, so nothing in
+   the picture moves; beside a page of lists it takes room of its own where there is enough. */
+.main {
+  position: relative;
+  overflow: clip;
+}
+.body {
+  --drawer: clamp(440px, 32vw, 600px);
+}
+.body:has(> .main > .drawer.wide) {
+  --drawer: min(1040px, 100% - 64px);
+}
+.drawer {
+  --node: var(--surface);
+  position: absolute;
+  z-index: 20;
+  inset: 0 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: calc(var(--drawer));
+  border-left: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-modal);
+  transition: width 0.35s var(--slide);
+  animation: drawer-in 0.5s var(--slide);
+}
+.drawer[data-leaving] {
+  animation: drawer-out 0.35s var(--slide) forwards;
+}
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes drawer-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (min-width: 1280px) {
+  .drawer.beside:not(.wide, [data-leaving]) {
+    position: relative;
+    inset: auto;
+    flex: none;
+    box-shadow: none;
+  }
+}
+/* What lies over the picture keeps clear of the panel. */
+.wf-top,
+.wf-foot {
+  transition: right 0.35s var(--slide);
+}
+.main:has(> .drawer.over:not([data-leaving])) :is(.wf-top, .wf-foot) {
+  right: calc(var(--drawer) + 16px);
+}
+.main:has(> .drawer.over:not([data-leaving])) .wf-foot {
+  grid-template-columns: 0 minmax(0, 1fr) auto;
+}
+.main:has(> .drawer.over:not([data-leaving])) .wf-corner > .wf-mini {
+  bottom: 68px;
+}
+.main:has(> .drawer.over.wide:not([data-leaving])) :is(.wf-top, .wf-foot) {
+  visibility: hidden;
+}
+/* On a small window what is left of the picture has room for its numbers and its zoom, no more. */
+@media (max-width: 1199px) {
+  .main:has(> .drawer.over:not([data-leaving])) :is(.wf-tools, .wf-box) {
+    visibility: hidden;
+  }
+  .main:has(> .drawer.over:not([data-leaving])) .wf-top {
+    flex-wrap: nowrap;
+  }
+}
+
+/* The head of the page moves over too, where the window has room for both. */
+.page.fill > :is(.page-head, .notices, .tabs-row) {
+  transition: padding-right 0.35s var(--slide);
+}
+@media (min-width: 1360px) {
+  .main:has(> .drawer.over:not(.wide, [data-leaving])) .page.fill > :is(.page-head, .notices) {
+    padding-right: calc(var(--drawer));
+  }
+  .main:has(> .drawer.over:not(.wide, [data-leaving])) .page.fill > .tabs-row {
+    padding-right: calc(var(--drawer) + 24px);
+  }
+}
+@media (max-width: 1799px) {
+  .main:has(> .drawer.over:not([data-leaving])) .tabs-spend {
+    display: none;
+  }
+}
+/* Beside the panel the buttons of the head are signs, so the title keeps its line and the picture its place. */
+@media (min-width: 1360px) and (max-width: 1799px) {
+  .main:has(> .drawer.over:not([data-leaving])) .page.fill > .page-head .head-btn:not(.primary):has(> .icon) {
+    width: 36px;
+    padding: 0;
+  }
+  .main:has(> .drawer.over:not([data-leaving])) .page.fill > .page-head .head-btn:not(.primary):has(> .icon) > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* -------- the head */
+.dw-head {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  display: grid;
+  gap: 12px;
+  padding: 16px 12px 12px 20px;
+}
+.dw-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.dw-top > .face {
+  margin-top: 2px;
+}
+.dw-name {
+  flex: 1 1 0;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.dw-name > h2 {
+  line-height: 22px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.dw-name b {
+  font-weight: 500;
+}
+.dw-name b.now {
+  color: var(--fg);
+}
+.dw-from {
+  color: var(--muted);
+}
+.dw-from:hover {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.dw-window {
+  flex: none;
+  display: flex;
+  margin-top: -4px;
+}
+.dw-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding-right: 8px;
+}
+.dw-acts > .pop-wrap:first-child {
+  flex: 0 1 auto;
+}
+.dw-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-s);
+  font-weight: 500;
+}
+.dw-who:not(.still):hover,
+.dw-who.open {
+  background: var(--press);
+}
+.dw-who.still {
+  border-color: transparent;
+  padding-left: 0;
+}
+.dw-who > .icon.s {
+  color: var(--muted);
+}
+.dw-who-pop.pop {
+  width: min(400px, calc(100vw - 32px));
+}
+
+/* -------- what it waits for, the tabs */
+.dw-notes {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: 0 20px 12px;
+}
+.dw-notes .notice > .text {
+  flex-basis: 240px;
+}
+.dw-notes .notice .out {
+  max-height: 160px;
+}
+.dw-bar {
+  flex: none;
+}
+.dw-bar > .tabs {
+  padding: 0 20px;
+}
+
+/* -------- the part that scrolls */
+.dw-body {
+  flex: 1 1 0;
+  min-height: 160px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 16px 20px 24px;
+  outline: none;
+}
+.dw-text {
+  display: grid;
+  gap: 24px;
+}
+.dw-text > .empty {
+  padding: 40px 12px;
+}
+.dw-text + :is(.lg-note, .log) {
+  margin-top: 24px;
+}
+.dw-part {
+  display: grid;
+  gap: 8px;
+}
+.dw-part > h3 {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.dw-part > h3 + p:last-child {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg);
+}
+.dw-paths {
+  display: grid;
+  gap: 4px;
+}
+.dw-paths > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.dw-paths .icon {
+  color: var(--muted);
+}
+.dw-asks {
+  display: grid;
+  gap: 12px;
+}
+.dw-asks > li {
+  display: grid;
+  gap: 2px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+}
+.dw-asks p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.dw-deps {
+  display: grid;
+  gap: 4px;
+}
+.dw-deps > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+}
+.dw-deps button:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.dw-form {
+  display: grid;
+  gap: 20px;
+}
+.dw-form .pair {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.dw-form-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/*
+ * Changes fill the panel: the names on top, the lines below scroll by themselves. What follows goes by the
+ * room the panel really has, both ways, and not by the size of the window.
+ */
+.dw-body.changes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 12px;
+  container: changes / size;
+}
+.dw-body.changes > * {
+  flex: none;
+}
+.dw-body.changes > .diff {
+  flex: 1 1 240px;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 240px;
+}
+.dw-body.changes .diff-files {
+  max-height: 160px;
+}
+.dw-body.changes .diff-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.dw-body.changes .patch {
+  flex: 1 1 0;
+  max-height: none;
+  min-height: 0;
+}
+.dw-body.changes > .notes {
+  max-height: max(160px, 40cqh);
+}
+/* While remarks are written, the lines matter more than the list of names. */
+.dw-body.changes > .diff:has(~ .notes) .diff-files {
+  max-height: 96px;
+}
+@container changes (min-width: 840px) {
+  .dw-body.changes > .diff {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .dw-body.changes > .diff .diff-files,
+  .dw-body.changes > .diff:has(~ .notes) .diff-files {
+    max-height: none;
+  }
+}
+/* Too low to share out: names, lines and remarks follow each other, and the panel scrolls. */
+@container changes (max-width: 839.98px) and (max-height: 470px) {
+  .dw-body.changes > .diff {
+    flex: none;
+    grid-template-rows: none;
+    min-height: 0;
+  }
+  .dw-body.changes .patch {
+    flex: none;
+    max-height: max(180px, 64cqh);
+    overscroll-behavior: auto;
+  }
+}
+@container changes (max-width: 839.98px) and (max-height: 600px) {
+  .dw-body.changes > .diff:has(~ .notes) {
+    flex: none;
+    grid-template-rows: none;
+    min-height: 0;
+  }
+  .dw-body.changes > .diff:has(~ .notes) .patch {
+    flex: none;
+    max-height: max(180px, 52cqh);
+    overscroll-behavior: auto;
+  }
+  .dw-body.changes > .notes {
+    gap: 10px;
+    padding: 12px;
+  }
+  .dw-body.changes > .notes > h3 {
+    display: none;
+  }
+}
+
+/* -------- the foot: what is said to the agent */
+.dw-foot {
+  flex: none;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+}
+.dw-foot > p {
+  text-align: center;
+}
+.dw-say {
+  display: grid;
+  gap: 8px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.dw-say:focus-within:has(textarea:focus) {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.dw-say > .attached {
+  padding: 4px 4px 0;
+}
+.dw-say-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+.dw-say textarea {
+  flex: 1 1 0;
+  min-width: 0;
+  max-height: 200px;
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+}
+.dw-say textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* -------- a run: which one, what it used, where the agent is in its own list */
+.lg-bar {
+  display: grid;
+  gap: 8px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.lg-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.lg-facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lg-list > summary {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 8px;
+  cursor: pointer;
+  list-style: none;
+}
+.lg-list > summary > .meter {
+  grid-column: 1 / -1;
+}
+.lg-list > summary > .icon,
+.lg-steps > summary > .icon:first-child {
+  color: var(--muted);
+  transition: rotate 0.15s;
+}
+.lg-list[open] > summary > .icon,
+.lg-steps[open] > summary > .icon:first-child {
+  rotate: 90deg;
+}
+.lg-list > ol {
+  display: grid;
+  gap: 6px;
+  max-height: 240px;
+  margin-top: 10px;
+  overflow-y: auto;
+}
+.lg-list li {
+  display: flex;
+  gap: 8px;
+}
+.lg-list li > .icon {
+  margin-top: 4px;
+  color: var(--muted);
+}
+.lg-list li:is(.is-done, .is-todo) {
+  color: var(--muted);
+}
+.lg-list li.is-done > .icon {
+  color: var(--ok);
+}
+.lg-list li.is-doing {
+  font-weight: 500;
+}
+
+/* -------- its log: words of the agent plain, steps lighter, what the user said as a bubble */
+.log {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.lg-note + .log {
+  margin-top: 12px;
+}
+.log > * {
+  min-width: 0;
+}
+.lg-note,
+.lg-ask {
+  display: flex;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.lg-note > .icon {
+  margin-top: 2px;
+}
+.lg-older {
+  text-align: center;
+}
+.lg-ask {
+  padding: 8px 12px;
+  border-radius: var(--r-s);
+  background: var(--groove);
+}
+.lg-ask.wait {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.lg-ask code {
+  padding: 0;
+  background: none;
+}
+.lg-step,
+.lg-steps {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.log > .lg-step + .lg-step,
+.log > .lg-steps + .lg-step {
+  margin-top: -8px;
+}
+.lg-steps > .lg-step {
+  margin-left: 20px;
+}
+div.lg-step,
+.lg-step > summary,
+.lg-steps > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 8px;
+  margin-inline: -8px;
+  border-radius: var(--r-s);
+  list-style: none;
+}
+.lg-steps > div.lg-step {
+  margin-left: 12px;
+}
+.lg-step > summary,
+.lg-steps > summary {
+  cursor: pointer;
+}
+.lg-step > summary:hover,
+.lg-steps > summary:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.lg-step .clip,
+.lg-steps > summary > .clip {
+  flex: 0 1 auto;
+}
+.lg-step .icon:first-child {
+  width: 14px;
+  height: 14px;
+}
+.lg-step.now {
+  color: var(--fg);
+}
+.lg-step.bad > summary > .icon:last-child,
+div.lg-step.bad > .icon:last-child {
+  width: 12px;
+  height: 12px;
+  color: var(--bad);
+}
+.lg-step.sub {
+  margin-left: 20px;
+}
+.lg-steps > .lg-step.sub {
+  margin-left: 40px;
+}
+.lg-count {
+  flex: none;
+}
+.lg-step > .out,
+.lg-end > .out {
+  margin: 4px 0 8px;
+  max-height: 240px;
+}
+.lg-think {
+  padding: 4px 0 8px 14px;
+  border-left: 2px solid var(--line-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 18px;
+}
+.lg-say.sub {
+  padding-left: 20px;
+  color: var(--muted);
+}
+.lg-you {
+  justify-self: end;
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--fill);
+}
+.lg-you > p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lg-end.bad {
+  display: grid;
+  gap: 4px;
+  color: var(--bad);
+}
+.lg-end > p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lg-end > .out {
+  color: var(--fg);
+}
+
+/* -------- narrower windows */
+@media (max-width: 1023px) {
+  .dw-wide {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .main {
+    --drawer: 100%;
+  }
+  .drawer {
+    border-left: 0;
+  }
+  .dw-head {
+    padding: 12px 8px 12px 16px;
+  }
+  .dw-notes {
+    padding: 0 16px 12px;
+  }
+  .dw-bar > .tabs {
+    gap: 20px;
+    padding: 0 16px;
+  }
+  .dw-body {
+    padding: 16px 16px 24px;
+  }
+  .lg-bar {
+    padding: 12px 16px;
+  }
+  .dw-foot {
+    padding: 8px 12px 12px;
+  }
+}
