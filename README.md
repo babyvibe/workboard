@@ -165,13 +165,13 @@ Real-world Claude Code run (2 functions + tests + docs): Desktop App **445K tota
 
 ## Screenshots
 
-| Mission Workflow | Project Overview |
+| Overview & Quotas | Mission Workflow |
 |---|---|
-| ![Mission workflow](docs/images/workflow-nhiem-vu.png) | ![Project workflow](docs/images/workflow-du-an.png) |
-| **Live Agent Steps** | **Diff & Inline Comments** |
-| ![Agent steps](docs/images/dien-bien.png) | ![Mission diff](docs/images/thay-doi.png) |
-| **Redo Controls** | **Routing & Quotas** |
-| ![Redo dialog](docs/images/lam-lai.png) | ![Routing settings](docs/images/dieu-phoi.png) |
+| ![Overview](docs/images/en/overview.png) | ![Mission workflow](docs/images/en/workflow-mission.png) |
+| **Project Workflow** | **Agent Report & Review** |
+| ![Project workflow](docs/images/en/workflow-project.png) | ![Agent report](docs/images/en/agent-steps.png) |
+| **Redo Controls** | **Routing & Overflow Thresholds** |
+| ![Redo dialog](docs/images/en/redo-dialog.png) | ![Routing settings](docs/images/en/routing.png) |
 
 ## Key Features & Safety
 
