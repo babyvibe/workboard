@@ -125,6 +125,39 @@ Chưa ưng thì viết điều cần sửa vào ô ở cuối trang nhiệm vụ
 
 Mọi phần được mô tả đầy đủ trong [hướng dẫn chi tiết](docs/huong-dan.md).
 
+## Hiệu năng: App Desktop trực tiếp vs Workboard
+
+Mỗi bước agent thực hiện đều phải gửi lại system prompt, mô tả công cụ và lịch sử hội thoại. Khi việc càng lớn, Workboard tiết kiệm rõ rệt cả **token** lẫn **thời gian** nhờ ba cơ chế:
+- **Hồ sơ gọn cho agent:** chỉ giữ 6 công cụ lõi (không nạp MCP, skill, plugin trừ khi việc cần), giảm phần cố định mỗi bước từ **~25K → ~9K token** với Claude (và **~16K → ~5K** với DeepSeek; trưởng nhóm chỉ đọc còn **~6K / ~4K**).
+- **Ngữ cảnh ngắn độc lập + dùng chung cache:** thay vì một phiên dài khiến lượng token gửi lại tăng theo bình phương ($O(N^2)$), mỗi agent chạy trên ngữ cảnh nhỏ của riêng việc đó và dùng chung prefix cache `WORKER_SYSTEM`.
+- **Chạy song song trên git worktree:** các việc độc lập chạy cùng lúc trên nhánh riêng và tự gộp lại.
+
+### Bảng ước tính hiệu năng theo cỡ việc
+
+Đo bằng `npm run benchmark` (chạy thật dispatcher, tạo git worktree, lập lịch song song và gộp git của Workboard, kết hợp cấu hình token đã đo trên Claude Code: 25K hồ sơ đầy đủ vs 9K agent gọn / 6K trưởng nhóm, ước tính ~4 giây/lượt):
+
+| Cỡ việc | Cách chạy | Tổng token | Token tính đủ giá | Thời gian ước tính | Trễ điều phối thực tế | So với App Desktop (Token / Thời gian) |
+|---|---|---:|---:|---:|---:|---|
+| **Nhỏ** (1 việc, 4 lượt) | App Desktop (1 phiên, đầy đủ) | 128K | 39K | 16s | 0s | chuẩn so sánh |
+| | Workboard — Một việc (1 agent, gọn) | 64K | 23K | 20s | 3.8s | **-50% token** / +24% thời gian |
+| | Workboard — Đội (trưởng nhóm + 1 agent) | 87K | 37K | 28s | 4.4s | -32% token / +77% thời gian |
+| **Vừa** (3 việc song song, 15 lượt) | App Desktop (1 phiên, đầy đủ) | 726K | 82K | 60s | 0s | chuẩn so sánh |
+| | Workboard — Một việc (1 agent, gọn) | 486K | 66K | 64s | 4.0s | -33% token / +7% thời gian |
+| | Workboard — Đội (3 agent song song) | **310K** | 85K | **43s** | 7.4s | **-57% token / -28% thời gian** |
+| **Lớn** (6 việc song song, 36 lượt) | App Desktop (1 phiên, đầy đủ) | 2,876K | 164K | 144s | 0s | chuẩn so sánh |
+| | Workboard — Một việc (1 agent, gọn) | 2,300K | 148K | 149s | 5.0s | -20% token / +3% thời gian |
+| | Workboard — Đội (4 agent song song) | **736K** | 163K | **72s** | 7.8s | **-74% token / -50% thời gian** |
+
+> Trên một lượt chạy thật với Claude Code (thêm hai hàm, viết test và cập nhật tài liệu), một phiên Claude bình thường tốn **445K tổng token (60K tính đủ giá) trong 35 giây**, trong khi Workboard **Một việc** tốn **120K tổng (7K tính đủ giá) trong 29 giây**, và Workboard **Đội (3 việc)** tốn **234K tổng (19K tính đủ giá) trong 65 giây**.
+
+### Ưu nhược điểm: khi nào nên dùng cách nào
+
+| Cách làm việc | Ưu điểm | Nhược điểm | Phù hợp nhất |
+|---|---|---|---|
+| **App Desktop (trực tiếp)** | Không mất thời gian tạo nhánh/worktree; trao đổi qua lại tức thì; có sẵn trình duyệt, MCP và skill trong cùng khung chat. | Gửi lại ~25K token công cụ + toàn bộ lịch sử phình to ở mỗi lượt; chỉ chạy tuần tự; bị giới hạn trong 1 nhà cung cấp/hạn mức. | Sửa nhanh 1 tệp, hỏi đáp thăm dò, gỡ lỗi giao diện cần tương tác trực tiếp. |
+| **Workboard — Một việc** | Giảm **~20–50% tổng token** nhờ hồ sơ gọn; chạy trên nhánh git riêng dễ hoàn lại. | Thêm ~3–5 giây tạo/gộp worktree; vẫn chạy tuần tự. | Việc nhỏ, yêu cầu rõ ràng, muốn tiết kiệm token và tách biệt an toàn trên git. |
+| **Workboard — Đội (nhiều agent)** | Giảm **~55–75% tổng token** và **~30–50% thời gian** cho việc vừa và lớn; có trưởng nhóm soát, chặn phạm vi tệp và tự chuyển qua lại giữa Claude, Google, ChatGPT, DeepSeek khi gần hết hạn mức. | Bước lập kế hoạch + soát cuối tốn thêm ~12–20 giây cố định nên chậm hơn chat trực tiếp nếu việc quá nhỏ. | Tính năng nhiều tệp, refactor lớn, làm song song frontend/backend/test, hoặc nhiều việc độc lập. |
+
 ## Dùng ngay trong Claude Code
 
 Ở Cài đặt > Ứng dụng bấm **Cài vào Claude Code**, rồi mở lại phiên Claude. Từ đó chỉ cần nói:

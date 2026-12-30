@@ -111,6 +111,39 @@ Not quite right? Write a follow-up in the box at the bottom of the mission and t
 - **Token & cost visibility.** Per-mission token caps, a lean Codex profile (stripping unused MCP/plugins), and an approved-task ledger on the Overview (approved tasks, first-pass rate, tokens/task, cost/task).
 - **Project memory & pinned contracts.** Share conventions across all lines of work with Git SHA staleness badges, and pin API/interface contracts in the plan so frontend and backend tasks stay in sync.
 
+## Performance: Desktop App vs Workboard
+
+Every turn an agent takes re-sends its system prompt, tool definitions, and conversation history. Workboard reduces both **token usage** and **wall-clock time** as tasks grow by combining:
+- **Lean worker profile:** 6 core tools (no MCP servers, skills, or plugins unless a task needs them) cuts fixed per-step overhead from **~25K → ~9K tokens** on Claude (and **~16K → ~5K** on DeepSeek; leader read-only is **~6K / ~4K**).
+- **Short isolated contexts + shared prompt cache:** Instead of one long session whose re-sent context grows quadratically ($O(N^2)$), each parallel worker runs in a short focused context and reuses the shared `WORKER_SYSTEM` prefix cache.
+- **Parallel git worktrees:** Independent tasks execute concurrently across isolated branches and merge back automatically.
+
+### Estimated performance by workload size
+
+Measured with `npm run benchmark` (running Workboard's real dispatcher, git worktree setup, parallel scheduling, and merging, combined with calibrated Claude Code per-step token profiles at 25K full desktop vs 9K lean worker / 6K leader and ~4s/turn):
+
+| Workload | Mode | Total Tokens | Full-Price Tokens | Est. Wall Time | Orchestration Overhead | vs Desktop App (Tokens / Time) |
+|---|---|---:|---:|---:|---:|---|
+| **Small** (1 task, 4 turns) | Desktop App (1 session, full) | 128K | 39K | 16s | 0s | baseline |
+| | Workboard — Single task (1 agent, lean) | 64K | 23K | 20s | 3.8s | **-50% tokens** / +24% time |
+| | Workboard — Team (leader + 1 agent) | 87K | 37K | 28s | 4.4s | -32% tokens / +77% time |
+| **Medium** (3 parallel tasks, 15 turns) | Desktop App (1 session, full) | 726K | 82K | 60s | 0s | baseline |
+| | Workboard — Single task (1 agent, lean) | 486K | 66K | 64s | 4.0s | -33% tokens / +7% time |
+| | Workboard — Team (3 parallel agents) | **310K** | 85K | **43s** | 7.4s | **-57% tokens / -28% time** |
+| **Large** (6 parallel tasks, 36 turns) | Desktop App (1 session, full) | 2,876K | 164K | 144s | 0s | baseline |
+| | Workboard — Single task (1 agent, lean) | 2,300K | 148K | 149s | 5.0s | -20% tokens / +3% time |
+| | Workboard — Team (4 parallel agents) | **736K** | 163K | **72s** | 7.8s | **-74% tokens / -50% time** |
+
+> On a real sample repository run with Claude Code (adding two functions, tests, and updating docs), a single standard Claude session used **445K total tokens (60K full-price) in 35s**, whereas Workboard **Single task** used **120K total (7K full-price) in 29s**, and Workboard **Team (3 tasks)** used **234K total (19K full-price) in 65s**.
+
+### Pros & cons: when to use which
+
+| Approach | Strengths | Trade-offs | Best for |
+|---|---|---|---|
+| **Desktop App (direct)** | Zero startup/worktree overhead; immediate back-and-forth; full access to browser, MCPs, and skills in one chat. | Re-sends ~25K tool overhead + entire growing history every turn; strictly sequential; single provider/quota at a time. | Quick 1-file tweaks, exploratory Q&A, interactive UI/browser debugging. |
+| **Workboard — Single task** | Cuts total tokens by **~20–50%** via the lean profile; isolated git branch with easy rollback. | Adds ~3–5s git worktree setup/merge overhead; still sequential. | Small, well-defined changes where you want lower token cost and clean git isolation. |
+| **Workboard — Team (multi-agent)** | Cuts total tokens by **~55–75%** and wall-clock time by **~30–50%** on medium/large work; built-in leader review, scope guards, and multi-provider failover across Claude, Google, ChatGPT, and DeepSeek. | Leader planning + final review adds ~12–20s fixed overhead, so it is slower than direct chat on tiny 1-file edits. | Multi-file features, refactors, parallel frontend/backend/test work, and large backlogs. |
+
 ## From inside Claude Code
 
 Under **Settings > App**, click **Install into Claude Code** and reopen your Claude session. Then simply say:
