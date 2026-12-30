@@ -25,11 +25,9 @@
 </p>
 
 <p align="center">
-  <a href="docs/workboard-intro.mp4">
-    <img src="docs/images/video-poster.png" alt="Watch Workboard 42s intro video" />
-  </a>
+  <img src="docs/images/workboard-intro.webp" alt="Workboard 42s animated intro" />
   <br />
-  <sub><a href="docs/workboard-intro.mp4">▶ Watch the 42-second intro video (1080p MP4)</a></sub>
+  <sub><a href="https://github.com/babyvibe/workboard/raw/main/docs/workboard-intro.mp4">▶ Download / play 1080p MP4 with audio (6.5 MB)</a></sub>
 </p>
 
 ---

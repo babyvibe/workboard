@@ -25,11 +25,9 @@
 </p>
 
 <p align="center">
-  <a href="docs/workboard-intro.mp4">
-    <img src="docs/images/video-poster.png" alt="Xem video giới thiệu Workboard (42 giây)" />
-  </a>
+  <img src="docs/images/workboard-intro.webp" alt="Video giới thiệu Workboard (42 giây)" />
   <br />
-  <sub><a href="docs/workboard-intro.mp4">▶ Xem video giới thiệu 42 giây (1080p MP4)</a></sub>
+  <sub><a href="https://github.com/babyvibe/workboard/raw/main/docs/workboard-intro.mp4">▶ Tải / xem bản 1080p MP4 có nhạc nền (6.5 MB)</a></sub>
 </p>
 
 ---
