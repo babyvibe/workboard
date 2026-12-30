@@ -243,6 +243,29 @@ export function checkGoogle() {
   return checking;
 }
 
+let pollingQuotas = null;
+/** Refresh quota readings only for signed-in Google accounts (zero tokens). */
+export function refreshQuotas() {
+  if (pollingQuotas) return pollingQuotas;
+  if (!getSettings().providers?.google?.enabled || resolveAgy().missing) return Promise.resolve();
+  const signedIn = state.accounts.filter((a) => a.signedIn === true);
+  if (!signedIn.length) return Promise.resolve();
+  pollingQuotas = (async () => {
+    let changed = false;
+    for (const account of [...signedIn]) {
+      try {
+        const before = account.quotaAt;
+        await readQuota(account);
+        if (account.quotaAt !== before || account.signedIn === false) changed = true;
+      } catch {}
+    }
+    if (changed) save();
+  })().finally(() => {
+    pollingQuotas = null;
+  });
+  return pollingQuotas;
+}
+
 // After a run: a fresh quota reading, at most once a minute per account.
 const soon = new Map();
 function readSoon(id, delay = 15_000) {

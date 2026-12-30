@@ -170,3 +170,27 @@ test('removing an added account signs it out and leaves the machine setup in pla
   assert.equal(fs.existsSync(path.join(home('chatgpt'), second)), false);
   assert.equal(fs.existsSync(path.join(process.env.CODEX_HOME, 'skills', 'one', 'SKILL.md')), true);
 });
+
+test('refreshQuotas updates ChatGPT quota and keeps signedIn on transient RPC errors', async () => {
+  const { refreshQuotas, publicChatGPT } = await import('../src/chatgpt.mjs');
+  const limitsFile = path.join(process.env.CODEX_HOME, 'fake-codex.json');
+  const prev = fs.existsSync(limitsFile) ? fs.readFileSync(limitsFile, 'utf8') : null;
+  try {
+    fs.writeFileSync(limitsFile, JSON.stringify({ used: 61, week: 44 }));
+    await refreshQuotas();
+    let machine = publicChatGPT().accounts.find((a) => a.id === 'machine');
+    assert.equal(machine.signedIn, true);
+    assert.equal(machine.limits.five_hour.percent, 61);
+    assert.equal(machine.limits.seven_day.percent, 44);
+
+    // A transient RPC error must not sign the account out or clear its last reading.
+    fs.writeFileSync(limitsFile, JSON.stringify({ used: 61, week: 44, accountError: 'temporary network error' }));
+    await refreshQuotas();
+    machine = publicChatGPT().accounts.find((a) => a.id === 'machine');
+    assert.equal(machine.signedIn, true);
+    assert.equal(machine.limits.five_hour.percent, 61);
+  } finally {
+    if (prev === null) fs.rmSync(limitsFile, { force: true });
+    else fs.writeFileSync(limitsFile, prev);
+  }
+});

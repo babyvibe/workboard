@@ -499,3 +499,17 @@ test('the router reads Google per quota group and follows the order the user set
   assert.deepEqual(router.routingOrder({ routing: { order: ['deepseek'] } }), ['deepseek', 'claude', 'google', 'chatgpt']);
   assert.deepEqual(router.parseAssign('google:gemini-4-neon@xhigh'), { provider: 'google', model: 'gemini-4-neon', effort: 'xhigh' });
 });
+
+test('refreshQuotas updates signed-in Google account quota without reloading', async () => {
+  const { refreshQuotas, publicGoogle } = await import('../src/google.mjs');
+  const prev = process.env.FAKE_AGY_REMAINING;
+  process.env.FAKE_AGY_REMAINING = '0.27';
+  try {
+    await refreshQuotas();
+    const machine = publicGoogle().accounts.find((a) => a.id === 'machine');
+    assert.equal(machine.used.gemini, 73);
+  } finally {
+    if (prev === undefined) delete process.env.FAKE_AGY_REMAINING;
+    else process.env.FAKE_AGY_REMAINING = prev;
+  }
+});

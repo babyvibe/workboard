@@ -352,6 +352,93 @@ export function checkChatGPT() {
   return checking;
 }
 
+const limitsSignature = (limits) =>
+  JSON.stringify(
+    Object.fromEntries(
+      Object.entries(limits || {})
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => [k, { status: v?.status ?? null, percent: v?.percent ?? null, resetsAt: v?.resetsAt ?? null }]),
+    ),
+  );
+
+let pollingQuotas = null;
+/** Refresh quota readings for signed-in ChatGPT accounts (zero tokens). */
+export function refreshQuotas() {
+  if (pollingQuotas) return pollingQuotas;
+  if (!getSettings().providers?.chatgpt?.enabled || resolveCodex().missing) return Promise.resolve();
+  const signedIn = state.accounts.filter((a) => a.signedIn === true);
+  if (!signedIn.length) return Promise.resolve();
+  pollingQuotas = (async () => {
+    let changed = false;
+    for (const account of [...signedIn]) {
+      try {
+        const res = await readCodexAccount(envFor(account), { cwd: paths.providers });
+        // Transient RPC/transport/timeout errors must never sign the account out or stop future polling.
+        if (!res.account || res.account.error) continue;
+        const info = res.account.account || null;
+        if (!info) {
+          if (account.signedIn !== false) {
+            account.signedIn = false;
+            account.lastError = 'Chưa đăng nhập ChatGPT.';
+            changed = true;
+          }
+          continue;
+        }
+        const rates = res.rates && !res.rates.error ? res.rates : null;
+        const before = {
+          limits: limitsSignature(account.limits),
+          limitedUntil: account.limitedUntil ?? null,
+          ordinaryUsageAllowed: account.ordinaryUsageAllowed ?? null,
+          credits: JSON.stringify(account.credits ?? null),
+          plan: account.plan ?? null,
+          email: account.email ?? null,
+          workspace: account.workspace ?? null,
+          lastError: account.lastError ?? null,
+        };
+        const prevLimits = account.limits;
+        const prevLimitedUntil = account.limitedUntil;
+        const prevOrdinary = account.ordinaryUsageAllowed;
+        const prevCredits = account.credits;
+        const prevPlan = account.plan;
+        if (rates) {
+          const snapshot = rates.rateLimitsByLimitId?.codex || rates.rateLimits;
+          applyRateLimits(account, snapshot, { at: Date.now(), ordinaryUsageAllowed: rates.ordinaryUsageAllowed, credits: snapshot?.credits });
+        }
+        const email = info.email || account.email;
+        const plan = info.planType || account.plan;
+        const workspace = info.workspaceName || account.workspace;
+        const afterLimits = limitsSignature(account.limits);
+        const didChange =
+          afterLimits !== before.limits ||
+          (account.limitedUntil ?? null) !== before.limitedUntil ||
+          (account.ordinaryUsageAllowed ?? null) !== before.ordinaryUsageAllowed ||
+          JSON.stringify(account.credits ?? null) !== before.credits ||
+          (plan ?? null) !== before.plan ||
+          (email ?? null) !== before.email ||
+          (workspace ?? null) !== before.workspace ||
+          before.lastError !== null;
+        if (didChange) {
+          account.email = email;
+          account.plan = plan;
+          account.workspace = workspace;
+          account.lastError = null;
+          changed = true;
+        } else {
+          account.limits = prevLimits;
+          account.limitedUntil = prevLimitedUntil;
+          account.ordinaryUsageAllowed = prevOrdinary;
+          account.credits = prevCredits;
+          account.plan = prevPlan;
+        }
+      } catch {}
+    }
+    if (changed) save();
+  })().finally(() => {
+    pollingQuotas = null;
+  });
+  return pollingQuotas;
+}
+
 /** The models Codex offers to the account in use, with the effort levels each one takes. */
 export async function refreshCatalog() {
   if (resolveCodex().missing) fail(409, 'Chưa cài Codex CLI (ChatGPT).');

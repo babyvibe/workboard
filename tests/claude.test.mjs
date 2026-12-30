@@ -180,3 +180,26 @@ test('removing an added account signs it out and leaves the machine setup in pla
   assert.equal(fs.existsSync(path.join(home('claude'), second)), false);
   assert.equal(fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'skills', 'one', 'SKILL.md')), true);
 });
+
+test('recordRateLimit keeps percent when utilization is omitted and sets 100 on rejected', async () => {
+  const { recordRateLimit, accountById } = await import('../src/claudeAccounts.mjs');
+  const futureSec = Math.floor((Date.now() + 3600_000) / 1000);
+  recordRateLimit(
+    {
+      rateLimitType: 'five_hour',
+      status: 'allowed',
+      unifiedWindows: { five_hour: { status: 'allowed', utilization: 0.42, resetsAt: futureSec } },
+    },
+    'machine',
+  );
+  assert.equal(accountById('machine').limits.five_hour.percent, 42);
+
+  // Event without utilization or unifiedWindows preserves the unexpired percent.
+  recordRateLimit({ rateLimitType: 'five_hour', status: 'allowed' }, 'machine');
+  assert.equal(accountById('machine').limits.five_hour.percent, 42);
+  assert.equal(accountById('machine').limits.five_hour.resetsAt, futureSec * 1000);
+
+  // Rejected without utilization records 100%.
+  recordRateLimit({ rateLimitType: 'five_hour', status: 'rejected', resetsAt: futureSec }, 'machine');
+  assert.equal(accountById('machine').limits.five_hour.percent, 100);
+});

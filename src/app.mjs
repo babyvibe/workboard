@@ -4,7 +4,7 @@ import { createApp } from './api.mjs';
 import { initDispatcher, shutdown } from './dispatcher.mjs';
 import { findGit } from './git.mjs';
 import { HOME, paths } from './paths.mjs';
-import { checkAll, refreshSettingsFiles } from './providers.mjs';
+import { checkAll, refreshSettingsFiles, startQuotaPolling, stopQuotaPolling } from './providers.mjs';
 import { mark, unmark } from './running.mjs';
 import { getSettings } from './settings.mjs';
 import { flushStore, loadStore } from './store.mjs';
@@ -26,7 +26,10 @@ export async function startServer({ port, check = true } = {}) {
     server.listen(actualPort, '127.0.0.1', () => {
       actualPort = server.address().port;
       mark(HOME, actualPort);
-      if (check) checkAll().catch((error) => console.error('[workboard] provider check:', error.message));
+      if (check) {
+        checkAll().catch((error) => console.error('[workboard] provider check:', error.message));
+        startQuotaPolling();
+      }
       initDispatcher();
       resolve({
         server,
@@ -34,6 +37,7 @@ export async function startServer({ port, check = true } = {}) {
         url: `http://127.0.0.1:${actualPort}`,
         close: () =>
           new Promise((done) => {
+            stopQuotaPolling();
             shutdown();
             flushStore();
             server.closeAllConnections?.();

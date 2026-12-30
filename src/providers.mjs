@@ -10,7 +10,7 @@ import * as chatgpt from './chatgpt.mjs';
 import * as claude from './claude.mjs';
 import { cliInfo, resetCliCache, resolveCli, runCli } from './cli.mjs';
 import { findGit, lack } from './git.mjs';
-import { checkGoogle, checkGoogleModel, googleAvailability, publicGoogle, recordGoogleFailure, recordGoogleSuccess, usedOf } from './google.mjs';
+import { checkGoogle, checkGoogleModel, googleAvailability, publicGoogle, recordGoogleFailure, recordGoogleSuccess, refreshQuotas as refreshGoogleQuotas, usedOf } from './google.mjs';
 import { googleGroup } from './router.mjs';
 import { deleteSecret, getSecret, migratePlaintextSecret, setSecret } from './keychain.mjs';
 import { paths } from './paths.mjs';
@@ -300,6 +300,42 @@ export async function checkAll() {
 export async function checkChatGPT() {
   await chatgpt.checkChatGPT();
   return publicProviders().chatgpt;
+}
+
+export const QUOTA_POLL_MS = 2 * 60_000;
+let quotaPollTimer = null;
+let quotaPollRun = null;
+
+/** Refresh quotas for all enabled, zero-token providers (Google, ChatGPT, DeepSeek). */
+export function refreshQuotas() {
+  if (quotaPollRun) return quotaPollRun;
+  const settings = getSettings().providers || {};
+  const tasks = [];
+  if (settings.google?.enabled) tasks.push(refreshGoogleQuotas());
+  if (settings.chatgpt?.enabled) tasks.push(chatgpt.refreshQuotas());
+  if (settings.deepseek?.enabled && deepseekKey().key) tasks.push(checkDeepseek());
+  if (!tasks.length) return Promise.resolve();
+  quotaPollRun = Promise.allSettled(tasks).finally(() => {
+    quotaPollRun = null;
+  });
+  return quotaPollRun;
+}
+
+/** Periodically re-read zero-token provider quotas so numbers stay current without reloading. */
+export function startQuotaPolling(intervalMs = QUOTA_POLL_MS) {
+  stopQuotaPolling();
+  const ms = Math.max(10_000, Number(intervalMs) || QUOTA_POLL_MS);
+  quotaPollTimer = setInterval(() => {
+    refreshQuotas().catch(() => {});
+  }, ms);
+  quotaPollTimer.unref?.();
+}
+
+export function stopQuotaPolling() {
+  if (quotaPollTimer) {
+    clearInterval(quotaPollTimer);
+    quotaPollTimer = null;
+  }
 }
 
 // ------------------------------------------------------------------ live signals from runs

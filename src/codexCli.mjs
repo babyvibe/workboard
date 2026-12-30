@@ -331,22 +331,37 @@ export class CodexApp extends EventEmitter {
     throw new Error(codexWords(this.stderrTail) || 'Codex app-server không trả lời initialize.');
   }
 
-  requestRaw(id, method, params) {
+  requestRaw(id, method, params, { timeoutMs } = {}) {
     return new Promise((resolve, reject) => {
       if (this.exited || !this.child || this.child.stdin.destroyed) return reject(new Error('Codex app-server đã đóng.'));
-      this.waiting.set(id, { resolve, reject });
+      let timer = null;
+      const done = (fn) => (value) => {
+        if (timer) clearTimeout(timer);
+        fn(value);
+      };
+      this.waiting.set(id, { resolve: done(resolve), reject: done(reject) });
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          this.waiting.delete(id);
+          const error = new Error(`Codex RPC ${method} timed out after ${timeoutMs}ms.`);
+          error.timeout = true;
+          reject(error);
+        }, timeoutMs);
+        timer.unref?.();
+      }
       try {
         this.child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
       } catch (error) {
+        if (timer) clearTimeout(timer);
         this.waiting.delete(id);
         reject(error);
       }
     });
   }
 
-  request(method, params) {
+  request(method, params, opts) {
     const id = this.nextId++;
-    return this.requestRaw(id, method, params).then((msg) => {
+    return this.requestRaw(id, method, params, opts).then((msg) => {
       if (msg.error) {
         const error = new Error(msg.error.message || `Codex refused ${method}.`);
         error.code = msg.error.code;
@@ -443,15 +458,34 @@ export class CodexApp extends EventEmitter {
 }
 
 /** Read the account behind one CODEX_HOME and its 5-hour/weekly limits. */
-export async function readCodexAccount(env, { cwd = process.cwd(), models = false } = {}) {
+export async function readCodexAccount(env, { cwd = process.cwd(), models = false, timeoutMs = 35_000 } = {}) {
   const app = new CodexApp({ cwd, env });
+  const deadline = Date.now() + timeoutMs;
+  const remaining = () => Math.max(1_000, deadline - Date.now());
+  const toError = (error) => ({ error: error.message, ...(error.timeout ? { timeout: true } : {}) });
+  let startTimer = null;
   try {
-    await app.start();
-    const account = await app.request('account/read', { refreshToken: false }).catch((error) => ({ error: error.message }));
-    const rates = await app.request('account/rateLimits/read', null).catch((error) => ({ error: error.message }));
-    const catalog = models ? await app.request('model/list', { includeHidden: false }).catch((error) => ({ error: error.message })) : null;
+    await Promise.race([
+      app.start(),
+      new Promise((_, reject) => {
+        startTimer = setTimeout(() => {
+          const error = new Error(`Codex app-server start timed out after ${timeoutMs}ms.`);
+          error.timeout = true;
+          reject(error);
+        }, timeoutMs);
+        startTimer.unref?.();
+      }),
+    ]);
+    clearTimeout(startTimer);
+    startTimer = null;
+    const account = await app.request('account/read', { refreshToken: false }, { timeoutMs: remaining() }).catch(toError);
+    const rates = account.timeout ? null : await app.request('account/rateLimits/read', null, { timeoutMs: remaining() }).catch(toError);
+    const catalog = models && !account.timeout ? await app.request('model/list', { includeHidden: false }, { timeoutMs: remaining() }).catch(toError) : null;
     return { account, rates, catalog };
+  } catch (error) {
+    return { account: toError(error), rates: null, catalog: null };
   } finally {
+    if (startTimer) clearTimeout(startTimer);
     app.stop();
   }
 }

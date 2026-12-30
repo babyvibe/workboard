@@ -498,6 +498,8 @@ function handleRequest(message) {
       initialized = true;
       return respond(id, { codexHome: HOME, platformFamily: process.platform === 'win32' ? 'windows' : 'unix', platformOs: process.platform === 'win32' ? 'windows' : 'linux', userAgent: 'fake-codex/9.9.9' });
     case 'account/read': {
+      const lim = currentLimits();
+      if (lim.accountError) return fail(id, lim.accountError);
       const info = accountInfo();
       return respond(id, { account: info, requiresOpenaiAuth: true, userId: info ? 'user-fake' : null });
     }

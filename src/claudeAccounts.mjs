@@ -324,10 +324,21 @@ export function recordRateLimit(info, accountId) {
   const at = Date.now();
   const put = (kind, w, overage = false) => {
     if (!kind || !w || typeof w !== 'object') return null;
-    const resetsAt = w.resetsAt ? Number(w.resetsAt) * 1000 : null;
+    const prev = account.limits[kind];
+    const prevFresh = prev && !(prev.resetsAt && prev.resetsAt <= at);
+    const resetsAt = w.resetsAt ? Number(w.resetsAt) * 1000 : prevFresh ? prev.resetsAt : null;
+    const status = w.status || 'allowed';
+    const percent =
+      typeof w.utilization === 'number'
+        ? Math.round(w.utilization * 1000) / 10
+        : status === 'rejected'
+          ? 100
+          : prevFresh && typeof prev.percent === 'number'
+            ? prev.percent
+            : null;
     account.limits[kind] = {
-      status: w.status || 'allowed',
-      percent: typeof w.utilization === 'number' ? Math.round(w.utilization * 1000) / 10 : null,
+      status,
+      percent,
       resetsAt,
       overage,
       at,

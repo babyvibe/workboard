@@ -2,7 +2,7 @@
 // an account from, and the notice on work that waits for a provider. Which account is in use changes when
 // the user clicks one (or asks Claude to change it) and, where they switched that on, when it is full.
 import { html } from '../dom.js';
-import { PROVIDER, PROVIDERS, fmtUntil, fmtWhen, short } from '../format.js';
+import { PROVIDER, PROVIDERS, fmtAgo, fmtUntil, fmtWhen, short } from '../format.js';
 import { isVi, lang, t } from '../i18n.js';
 import { glyph, icon } from '../icons.js';
 import { fullUntil, meterTone, provider, providers, windowsOf } from '../providers.js';
@@ -75,6 +75,7 @@ export function providerPanel(id) {
       ${p.state === 'full' ? html`<p class="tone-bad">${t(`At limit, resets ${fmtWhen(p.until)} (${fmtUntil(p.until)}).`, `Hết hạn mức, mở lại ${fmtWhen(p.until)} (${fmtUntil(p.until)}).`)}</p>` : ''}
       ${!['ready', 'full'].includes(p.state) ? html`<p class="${p.tone === 'bad' ? 'tone-bad' : 'muted'}">${p.error || p.word}</p>` : ''}
       ${p.windows.length ? html`<div class="quotas">${p.windows.map((w) => quota(w, { compact: true }))}</div>` : ''}
+      ${id !== 'deepseek' && p.account?.quotaAt ? html`<p class="small muted">${t(`Updated ${fmtAgo(p.account.quotaAt)}`, `Cập nhật ${fmtAgo(p.account.quotaAt)}`)}${id === 'claude' ? ` · ${t('manual re-measure (CLI has no free usage endpoint)', 'đo thủ công (Claude CLI chưa có API usage miễn phí)')}` : ` · ${t('auto-refreshes every 2m', 'tự đo lại mỗi 2 phút')}`}</p>` : ''}
       ${id === 'deepseek' && p.money ? html`<p><strong>${p.money}</strong> <span class="muted">${t(`balance${p.moneyAt ? `, updated ${p.moneyAt}` : ''}`, `số dư${p.moneyAt ? `, cập nhật ${p.moneyAt}` : ''}`)}</span></p>` : ''}
     </div>
     ${choose && p.several ? html`<hr /><div class="pop-note">${t(`Click an account to run ${p.name} tasks on it. Queued tasks resume immediately.`, `Bấm một tài khoản để việc ${p.name} chạy trên nó. Việc đang chờ chạy tiếp ngay.`)}</div>${p.accounts.map((a) => accountOption(id, a))}${movable(id) ? html`<hr />${autoSwitch(id, { brief: true })}` : ''}` : ''}
