@@ -24,10 +24,13 @@
   <a href="#kiến-trúc-hệ-thống">Kiến trúc</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/tong-quan-sang.png" />
-  <img src="docs/images/tong-quan-toi.png" alt="Trang Tổng quan Workboard" />
-</picture>
+<p align="center">
+  <a href="docs/workboard-intro.mp4">
+    <img src="docs/images/video-poster.png" alt="Xem video giới thiệu Workboard (42 giây)" />
+  </a>
+  <br />
+  <sub><a href="docs/workboard-intro.mp4">▶ Xem video giới thiệu 42 giây (1080p MP4)</a></sub>
+</p>
 
 ---
 

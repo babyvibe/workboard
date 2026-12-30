@@ -24,10 +24,13 @@
   <a href="#architecture">Architecture</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/tong-quan-sang.png" />
-  <img src="docs/images/tong-quan-toi.png" alt="Workboard Overview" />
-</picture>
+<p align="center">
+  <a href="docs/workboard-intro.mp4">
+    <img src="docs/images/video-poster.png" alt="Watch Workboard 42s intro video" />
+  </a>
+  <br />
+  <sub><a href="docs/workboard-intro.mp4">▶ Watch the 42-second intro video (1080p MP4)</a></sub>
+</p>
 
 ---
 
