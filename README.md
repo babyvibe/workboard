@@ -118,9 +118,21 @@ Let your Claude Desktop / CLI session delegate coding to the team while keeping 
 
 ## Desktop App vs Workboard
 
-<p align="center">
-  <img src="docs/images/benchmark-en.svg" alt="Performance Benchmark: Desktop App vs Workboard" />
-</p>
+> **Large workload (6 tasks · Workboard Team vs Desktop App):** **`−74%` tokens** · **`−50%` elapsed time** (`2× faster`)
+
+| Workload | Setup | Tokens | | Elapsed time | |
+|---|---|---|---:|---|---:|
+| **Small**<br><sub>1 task · 4 turns</sub> | Desktop App | `██████████` | `128K` | `██████░░░░` **✓** | **`16 s`** |
+| | **Workboard Single** | `█████░░░░░` **✓** | **`64K`** | `███████░░░` | `20 s` |
+| | Workboard Team | `███████░░░` | `87K` | `██████████` | `28 s` |
+| **Medium**<br><sub>3 tasks · 15 turns</sub> | Desktop App | `██████████` | `726K` | `█████████░` | `60 s` |
+| | Workboard Single | `███████░░░` | `486K` | `██████████` | `64 s` |
+| | **Workboard Team** | `████░░░░░░` **✓** | **`310K`** | `███████░░░` **✓** | **`43 s`** |
+| **Large**<br><sub>6 tasks · 36 turns</sub> | Desktop App | `██████████` | `2,876K` | `██████████` | `144 s` |
+| | Workboard Single | `████████░░` | `2,300K` | `██████████` | `149 s` |
+| | **Workboard Team** | `███░░░░░░░` **✓** | **`736K`** | `█████░░░░░` **✓** | **`72 s`** |
+
+<sub>**✓** Best in each workload · Shorter is better (bars scaled within each workload) · Reproducible via `npm run benchmark`</sub>
 
 > **Why?** In one long Desktop session, re-sent history grows quadratically ($O(N^2)$) on top of ~25K tool overhead per turn. Workboard Team keeps each worker's context short (~9K lean profile), shares the `WORKER_SYSTEM` prompt cache, and runs in parallel git worktrees.
 

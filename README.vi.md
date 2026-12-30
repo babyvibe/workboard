@@ -118,9 +118,21 @@ Chỉ cần **ít nhất 1 bên** ở **Cài đặt > Kết nối** (CLI đã đ
 
 ## App Desktop vs Workboard
 
-<p align="center">
-  <img src="docs/images/benchmark-vi.svg" alt="Đo hiệu năng: App Desktop vs Workboard" />
-</p>
+> **Việc lớn (6 việc · Workboard Đội vs App Desktop):** **`−74%` token** · **`−50%` thời gian** (`nhanh gấp 2×`)
+
+| Cỡ việc | Cách chạy | Tổng token | | Thời gian | |
+|---|---|---|---:|---|---:|
+| **Nhỏ**<br><sub>1 việc · 4 lượt</sub> | App Desktop | `██████████` | `128K` | `██████░░░░` **✓** | **`16 s`** |
+| | **Workboard Một việc** | `█████░░░░░` **✓** | **`64K`** | `███████░░░` | `20 s` |
+| | Workboard Đội | `███████░░░` | `87K` | `██████████` | `28 s` |
+| **Vừa**<br><sub>3 việc · 15 lượt</sub> | App Desktop | `██████████` | `726K` | `█████████░` | `60 s` |
+| | Workboard Một việc | `███████░░░` | `486K` | `██████████` | `64 s` |
+| | **Workboard Đội** | `████░░░░░░` **✓** | **`310K`** | `███████░░░` **✓** | **`43 s`** |
+| **Lớn**<br><sub>6 việc · 36 lượt</sub> | App Desktop | `██████████` | `2,876K` | `██████████` | `144 s` |
+| | Workboard Một việc | `████████░░` | `2,300K` | `██████████` | `149 s` |
+| | **Workboard Đội** | `███░░░░░░░` **✓** | **`736K`** | `█████░░░░░` **✓** | **`72 s`** |
+
+<sub>**✓** Tốt nhất ở mỗi cỡ việc · Ngắn hơn là tốt hơn (thanh tỉ lệ theo từng cỡ việc) · Chạy lại bằng `npm run benchmark`</sub>
 
 > **Vì sao?** Trong một phiên Desktop dài, lịch sử gửi lại tăng theo bình phương ($O(N^2)$) cộng thêm ~25K token công cụ mỗi lượt. Workboard Đội giữ ngữ cảnh mỗi agent ngắn (hồ sơ gọn ~9K), dùng chung cache `WORKER_SYSTEM` và chạy song song trên các git worktree riêng.
 
