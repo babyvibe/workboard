@@ -1,17 +1,27 @@
 name: CI
 
+# Manual trigger only to avoid burning GitHub Actions minutes on docs/README pushes
+# or expensive macOS/Windows runner multipliers.
 on:
-  push:
-    branches: [main, master]
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: 'Runner OS'
+        type: choice
+        default: ubuntu-latest
+        options:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ inputs.os || 'ubuntu-latest' }}
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
