@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" role="img" aria-label="Đo hiệu năng: App Desktop vs Workboard">
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif; }
+      .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.12em; fill: #8b949e; }
+      .title { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; fill: #f0f6fc; }
+      .pill-label { font-size: 12px; font-weight: 500; fill: #8b949e; }
+      .pill-val { font-size: 23px; font-weight: 700; fill: #3fb950; }
+      .pill-unit { font-size: 13px; font-weight: 600; fill: #c9d1d9; }
+      .th { font-size: 13px; font-weight: 600; fill: #8b949e; }
+      .wl { font-size: 17px; font-weight: 700; fill: #f0f6fc; }
+      .wl-sub { font-size: 13px; font-weight: 400; fill: #8b949e; }
+      .setup { font-size: 14px; font-weight: 500; fill: #c9d1d9; }
+      .setup-win { font-size: 14px; font-weight: 700; fill: #f0f6fc; }
+      .val { font-size: 14px; font-weight: 600; fill: #c9d1d9; font-variant-numeric: tabular-nums; }
+      .val-win { font-size: 14px; font-weight: 700; fill: #3fb950; font-variant-numeric: tabular-nums; }
+      .check { font-size: 13px; font-weight: 700; fill: #3fb950; }
+      .foot { font-size: 12.5px; font-weight: 500; fill: #8b949e; }
+      .foot-win { font-size: 12.5px; font-weight: 600; fill: #3fb950; }
+    </style>
+  </defs>
+
+  <!-- Outer card -->
+  <rect x="0.5" y="0.5" width="959" height="599" rx="14" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+
+  <!-- Header -->
+  <g transform="translate(36, 30)">
+    <rect x="0" y="7" width="3.5" height="6" rx="1.2" fill="#3fb950"/>
+    <rect x="6" y="3.5" width="3.5" height="9.5" rx="1.2" fill="#3fb950"/>
+    <rect x="12" y="0" width="3.5" height="13" rx="1.2" fill="#3fb950"/>
+    <text x="24" y="11" class="eyebrow">ĐO HIỆU NĂNG</text>
+    <text x="0" y="48" class="title">App Desktop vs Workboard</text>
+  </g>
+
+  <!-- Highlight callout pill -->
+  <g transform="translate(592, 24)">
+    <rect x="0" y="0" width="332" height="72" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+    <text x="18" y="22" class="pill-label">Việc lớn (6 việc) · Đội vs Desktop</text>
+    <text x="18" y="54" class="pill-val">−74%</text>
+    <text x="84" y="54" class="pill-unit">token</text>
+    <line x1="146" y1="34" x2="146" y2="57" stroke="#30363d" stroke-width="1"/>
+    <text x="164" y="54" class="pill-val">−50%</text>
+    <text x="230" y="54" class="pill-unit">thời gian</text>
+  </g>
+
+  <!-- Column header bar -->
+  <rect x="1" y="116" width="958" height="36" fill="#161b22"/>
+  <line x1="1" y1="116" x2="959" y2="116" stroke="#21262d" stroke-width="1"/>
+  <line x1="1" y1="152" x2="959" y2="152" stroke="#21262d" stroke-width="1"/>
+  <text x="36" y="139" class="th">Cỡ việc</text>
+  <text x="210" y="139" class="th">Cách chạy</text>
+  <text x="410" y="139" class="th">Tổng token</text>
+  <text x="684" y="139" class="th">Thời gian</text>
+
+  <!-- GROUP 1: NHỎ -->
+  <g transform="translate(0, 174)">
+    <text x="36" y="42" class="wl">Nhỏ</text>
+    <text x="36" y="64" class="wl-sub">1 việc · 4 lượt</text>
+
+    <text x="210" y="16" class="setup">App Desktop</text>
+    <rect x="410" y="6" width="150" height="11" rx="5.5" fill="#484f58"/>
+    <text x="636" y="16" text-anchor="end" class="val">128K</text>
+    <rect x="684" y="6" width="86" height="11" rx="5.5" fill="#3fb950"/>
+    <text x="778" y="16" class="check">✓</text>
+    <text x="924" y="16" text-anchor="end" class="val-win">16 s</text>
+
+    <text x="210" y="52" class="setup-win">Workboard Một việc</text>
+    <rect x="410" y="42" width="75" height="11" rx="5.5" fill="#3fb950"/>
+    <text x="493" y="52" class="check">✓</text>
+    <text x="636" y="52" text-anchor="end" class="val-win">64K</text>
+    <rect x="684" y="42" width="107" height="11" rx="5.5" fill="#484f58"/>
+    <text x="924" y="52" text-anchor="end" class="val">20 s</text>
+
+    <text x="210" y="88" class="setup">Workboard Đội</text>
+    <rect x="410" y="78" width="102" height="11" rx="5.5" fill="#484f58"/>
+    <text x="636" y="88" text-anchor="end" class="val">87K</text>
+    <rect x="684" y="78" width="150" height="11" rx="5.5" fill="#484f58"/>
+    <text x="924" y="88" text-anchor="end" class="val">28 s</text>
+  </g>
+
+  <line x1="36" y1="286" x2="924" y2="286" stroke="#21262d" stroke-width="1"/>
+
+  <!-- GROUP 2: VỪA -->
+  <g transform="translate(0, 308)">
+    <text x="36" y="42" class="wl">Vừa</text>
+    <text x="36" y="64" class="wl-sub">3 việc · 15 lượt</text>
+
+    <text x="210" y="16" class="setup">App Desktop</text>
+    <rect x="410" y="6" width="150" height="11" rx="5.5" fill="#484f58"/>
+    <text x="636" y="16" text-anchor="end" class="val">726K</text>
+    <rect x="684" y="6" width="141" height="11" rx="5.5" fill="#484f58"/>
+    <text x="924" y="16" text-anchor="end" class="val">60 s</text>
+
+    <text x="210" y="52" class="setup">Workboard Một việc</text>
+    <rect x="410" y="42" width="100" height="11" rx="5.5" fill="#484f58"/>
+    <text x="636" y="52" text-anchor="end" class="val">486K</text>
+    <rect x="684" y="42" width="150" height="11" rx="5.5" fill="#484f58"/>
+    <text x="924" y="52" text-anchor="end" class="val">64 s</text>
+
+    <text x="210" y="88" class="setup-win">Workboard Đội</text>
+    <rect x="410" y="78" width="64" height="11" rx="5.5" fill="#3fb950"/>
+    <text x="482" y="88" class="check">✓</text>
+    <text x="636" y="88" text-anchor="end" class="val-win">310K</text>
+    <rect x="684" y="78" width="101" height="11" rx="5.5" fill="#3fb950"/>
+    <text x="793" y="88" class="check">✓</text>
+    <text x="924" y="88" text-anchor="end" class="val-win">43 s</text>
+  </g>
+
+  <line x1="36" y1="420" x2="924" y2="420" stroke="#21262d" stroke-width="1"/>
+
+  <!-- GROUP 3: LỚN -->
+  <g transform="translate(0, 442)">
+    <text x="36" y="42" class="wl">Lớn</text>
+    <text x="36" y="64" class="wl-sub">6 việc · 36 lượt</text>
+
+    <text x="210" y="16" class="setup">App Desktop</text>
+    <rect x="410" y="6" width="150" height="11" rx="5.5" fill="#484f58"/>
+    <text x="636" y="16" text-anchor="end" class="val">2,876K</text>
+    <rect x="684" y="6" width="145" height="11" rx="5.5" fill="#484f58"/>
+    <text x="924" y="16" text-anchor="end" class="val">144 s</text>
+
+    <text x="210" y="52" class="setup">Workboard Một việc</text>
+    <rect x="410" y="42" width="120" height="11" rx="5.5" fill="#484f58"/>
+    <text x="636" y="52" text-anchor="end" class="val">2,300K</text>
+    <rect x="684" y="42" width="150" height="11" rx="5.5" fill="#484f58"/>
+    <text x="924" y="52" text-anchor="end" class="val">149 s</text>
+
+    <text x="210" y="88" class="setup-win">Workboard Đội</text>
+    <rect x="410" y="78" width="38" height="11" rx="5.5" fill="#3fb950"/>
+    <text x="456" y="88" class="check">✓</text>
+    <text x="636" y="88" text-anchor="end" class="val-win">736K</text>
+    <rect x="684" y="78" width="72" height="11" rx="5.5" fill="#3fb950"/>
+    <text x="764" y="88" class="check">✓</text>
+    <text x="924" y="88" text-anchor="end" class="val-win">72 s</text>
+  </g>
+
+  <!-- Footer -->
+  <line x1="36" y1="554" x2="924" y2="554" stroke="#21262d" stroke-width="1"/>
+  <text x="36" y="580" class="foot-win">✓ Tốt nhất ở mỗi cỡ việc</text>
+  <text x="924" y="580" text-anchor="end" class="foot">Ngắn hơn là tốt hơn · Tỉ lệ theo từng cỡ việc · npm run benchmark</text>
+</svg>

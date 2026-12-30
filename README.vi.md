@@ -118,34 +118,14 @@ Chỉ cần **ít nhất 1 bên** ở **Cài đặt > Kết nối** (CLI đã đ
 
 ## App Desktop vs Workboard
 
-Đo bằng `npm run benchmark` (điều phối & git worktree thật của Workboard + hồ sơ token Claude Code đã đo: 25K Desktop đầy đủ vs 9K agent gọn / 6K trưởng nhóm, ~4 giây/lượt):
+<p align="center">
+  <img src="docs/images/benchmark-vi.svg" alt="Đo hiệu năng: App Desktop vs Workboard" />
+</p>
 
-### So sánh trực tiếp
-
-| Cỡ việc | App Desktop (1 phiên) | Workboard Một việc (1 agent) | Workboard Đội (song song) | Khuyến nghị |
-|---|---|---|---|---|
-| **Nhỏ**<br>1 việc · 4 lượt | **128K** tok · **16s** | **64K** tok · **20s**<br>🟢 `-50% tok` · `+4s` | 87K tok · 28s<br>🟡 `-32% tok` · `+12s` | **Desktop** nếu cần nhanh<br>**Một việc** để giảm nửa token |
-| **Vừa**<br>3 việc · 15 lượt | **726K** tok · **60s** | 486K tok · 64s<br>🟡 `-33% tok` · `+4s` | **310K** tok · **43s** *(3 agent)*<br>🟢 **`-57% tok` · `-28% thời gian`** | **Workboard Đội** thắng cả hai |
-| **Lớn**<br>6 việc · 36 lượt | **2,876K** tok · **144s** | 2,300K tok · 149s<br>🟡 `-20% tok` · `+5s` | **736K** tok · **72s** *(4 agent)*<br>🟢 **`-74% tok` · `nhanh gấp 2×`** | **Workboard Đội** vượt trội |
-
-### Biểu đồ trực quan (Việc lớn: 6 việc, 36 lượt)
-
-```text
-Tổng token (càng thấp càng tốt)
-App Desktop (đầy đủ, 1 phiên)   ████████████████████  2,876K
-Workboard Một việc (gọn, 1 ag.) ████████████████      2,300K  (-20%)
-Workboard Đội (4 agent)         █████                   736K  (-74%)
-
-Thời gian chạy (càng thấp càng tốt)
-App Desktop (tuần tự)           ████████████████████    144s
-Workboard Một việc (tuần tự)    █████████████████████   149s  (+3%)
-Workboard Đội (4 song song)     ██████████               72s  (-50%, nhanh gấp 2×)
-```
-
-> **Vì sao?** Trong một phiên Desktop dài, lịch sử gửi lại tăng theo bình phương ($O(N^2)$) cộng thêm ~25K token công cụ mỗi lượt. Workboard Đội giữ ngữ cảnh mỗi agent ngắn, dùng chung cache `WORKER_SYSTEM` và chạy song song trên các git worktree riêng.
+> **Vì sao?** Trong một phiên Desktop dài, lịch sử gửi lại tăng theo bình phương ($O(N^2)$) cộng thêm ~25K token công cụ mỗi lượt. Workboard Đội giữ ngữ cảnh mỗi agent ngắn (hồ sơ gọn ~9K), dùng chung cache `WORKER_SYSTEM` và chạy song song trên các git worktree riêng.
 
 <details>
-<summary>Bảng số liệu đo chi tiết & lượt chạy thật trên Claude Code</summary>
+<summary>Bảng số liệu đo chi tiết &amp; lượt chạy thật trên Claude Code</summary>
 
 | Cỡ việc | Cách chạy | Tổng token | Đủ giá | Thời gian | Trễ điều phối | So với Desktop |
 |---|---|---:|---:|---:|---:|---|

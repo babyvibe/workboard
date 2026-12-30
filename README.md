@@ -118,34 +118,14 @@ Let your Claude Desktop / CLI session delegate coding to the team while keeping 
 
 ## Desktop App vs Workboard
 
-Measured with `npm run benchmark` (real Workboard orchestration + calibrated Claude Code profiles: 25K full desktop vs 9K lean worker / 6K leader, ~4s/turn):
+<p align="center">
+  <img src="docs/images/benchmark-en.svg" alt="Performance Benchmark: Desktop App vs Workboard" />
+</p>
 
-### Side-by-side comparison
-
-| Workload | Desktop App (1 session) | Workboard Single (1 agent) | Workboard Team (parallel) | Verdict |
-|---|---|---|---|---|
-| **Small**<br>1 task · 4 turns | **128K** tok · **16s** | **64K** tok · **20s**<br>🟢 `-50% tok` · `+4s` | 87K tok · 28s<br>🟡 `-32% tok` · `+12s` | **Desktop** for speed<br>**Single** for ½ tokens |
-| **Medium**<br>3 tasks · 15 turns | **726K** tok · **60s** | 486K tok · 64s<br>🟡 `-33% tok` · `+4s` | **310K** tok · **43s** *(3 agents)*<br>🟢 **`-57% tok` · `-28% time`** | **Workboard Team** wins both |
-| **Large**<br>6 tasks · 36 turns | **2,876K** tok · **144s** | 2,300K tok · 149s<br>🟡 `-20% tok` · `+5s` | **736K** tok · **72s** *(4 agents)*<br>🟢 **`-74% tok` · `2× faster`** | **Workboard Team** wins big |
-
-### Visual scale (Large workload: 6 tasks, 36 turns)
-
-```text
-Tokens (lower is better)
-Desktop App (full, 1 session)   ████████████████████  2,876K
-Workboard Single (lean, 1 ag.)  ████████████████      2,300K  (-20%)
-Workboard Team (4 agents)       █████                   736K  (-74%)
-
-Wall time (lower is better)
-Desktop App (sequential)        ████████████████████    144s
-Workboard Single (sequential)   █████████████████████   149s  (+3%)
-Workboard Team (4 parallel)     ██████████               72s  (-50%, 2× faster)
-```
-
-> **Why?** In one long Desktop session, re-sent history grows quadratically ($O(N^2)$) on top of ~25K tool overhead per turn. Workboard Team keeps each worker's context short, shares the `WORKER_SYSTEM` prompt cache, and executes in parallel worktrees.
+> **Why?** In one long Desktop session, re-sent history grows quadratically ($O(N^2)$) on top of ~25K tool overhead per turn. Workboard Team keeps each worker's context short (~9K lean profile), shares the `WORKER_SYSTEM` prompt cache, and runs in parallel git worktrees.
 
 <details>
-<summary>Full benchmark table & real Claude Code sample run</summary>
+<summary>Full benchmark table &amp; real Claude Code sample run</summary>
 
 | Workload | Mode | Total Tokens | Full-Price | Est. Time | Orchestration | vs Desktop |
 |---|---|---:|---:|---:|---:|---|
