@@ -66,7 +66,7 @@ export function decideRoute({ tier = 'medium', assign = 'auto', mode = 'auto', s
     if (provider === 'google' && a.groups) return a.groups[googleGroup(model)] || a;
     return a;
   };
-  const waitFor = (state) => ({ reason: state.reason, until: state.until, ...(state.nobody ? { nobody: true } : {}) });
+  const waitFor = (state) => ({ reason: state.reason, until: state.until, ...(state.spare ? { spare: true } : {}), ...(state.nobody ? { nobody: true } : {}) });
   const inTeam = (provider) => Boolean(modelOn(provider) && availability?.[provider] && !availability[provider].off);
   const meter = (provider) => {
     const value = provider === 'claude' ? claudeUsed : provider === 'chatgpt' ? chatgptUsed : provider === 'google' ? googleUsed?.[googleGroup(modelOn(provider))] : null;
@@ -135,7 +135,7 @@ export function decideRoute({ tier = 'medium', assign = 'auto', mode = 'auto', s
 
   let state = stateOf(want) || { ok: false, reason: `${LABEL[want]} chưa được thiết lập` };
   if (!state.ok && !STRICT_MODES.includes(mode) && !order.some(inTeam)) state = { ok: false, reason: 'Chưa kết nối nhà cung cấp nào', nobody: true };
-  if (!state.ok && !STRICT_MODES.includes(mode) && settings.routing.failover) {
+  if (!state.ok && !state.spare && !STRICT_MODES.includes(mode) && settings.routing.failover) {
     const alt = fallback(want);
     if (alt) {
       reasons.push(`${state.reason}: chuyển ${LABEL[alt]}`);
@@ -150,7 +150,7 @@ export function decideRoute({ tier = 'medium', assign = 'auto', mode = 'auto', s
   /** The provider that takes over from one that cannot: next in the order, one with room left first. */
   function fallback(from) {
     const at = order.indexOf(from);
-    const ring = [...order.slice(at + 1), ...order.slice(0, at)].filter((p) => modelOn(p) && stateOf(p)?.ok);
+    const ring = [...order.slice(at + 1), ...order.slice(0, at)].filter((p) => modelOn(p) && (stateOf(p)?.ok || stateOf(p)?.spare));
     return ring.find((p) => !over(p)) || ring[0] || null;
   }
 }

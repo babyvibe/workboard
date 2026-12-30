@@ -1,6 +1,6 @@
 # Hướng dẫn chi tiết
 
-Tài liệu này mô tả từng phần của Workboard. Muốn cài và chạy thử trước thì xem [README](../README.md).
+Tài liệu này mô tả từng phần của Workboard. Muốn cài và chạy thử trước thì xem [README](../README.vi.md).
 
 - [Bốn cấp: dự án, luồng việc, nhiệm vụ, việc](#bốn-cấp-dự-án-luồng-việc-nhiệm-vụ-việc)
 - [Trang Tổng quan](#trang-tổng-quan)
@@ -339,7 +339,7 @@ vào `~/.claude/skills/`, rồi sửa đường dẫn ghi ở đầu tệp `SKIL
 - **Lệnh kiểm tra của dự án.** Ở tab Cài đặt dự án, ghi các lệnh cho biết dự án có ổn không (`npm test`,
   `npx tsc --noEmit`). Khi mọi việc đã gộp, Workboard tự chạy chúng trên kết quả. Trưởng nhóm đọc kết quả đó thay vì tự
   chạy lại, và lệnh lỗi thì trả việc về cho tới khi qua. Không bật soát thì bấm **Giao đội sửa cho qua**. Lệnh nào quá
-  5 phút bị dừng.
+  15 phút bị dừng, và như thế không tính là kết quả hỏng.
 - **Chạy được test ở thư mục riêng của đội.** Thư mục riêng không có những thứ git bỏ qua. Workboard nối các thư mục phụ
   thuộc (`node_modules`, `.venv`, `vendor`...) từ thư mục dự án sang, không sao chép; tệp cấu hình nhỏ như `.env` thì được
   chép sang. Danh sách sửa được ở tab Cài đặt dự án.

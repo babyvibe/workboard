@@ -1,51 +1,50 @@
 <h1 align="center">Workboard</h1>
 
 <p align="center">
-  Bảng điều khiển trên máy bạn cho cả một đội agent viết mã:<br />
-  <b>Claude Code</b>, <b>Google Gemini</b>, <b>ChatGPT Codex</b> và <b>DeepSeek</b> cùng làm một dự án.
+  A control board on your own machine for a whole team of coding agents:<br />
+  <b>Claude Code</b>, <b>Google Gemini</b>, <b>ChatGPT Codex</b> and <b>DeepSeek</b> on one project.
 </p>
 
 <p align="center">
-  <a href="README.en.md">English</a> · <b>Tiếng Việt</b>
+  <b>English</b> · <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
 <p align="center">
-  <a href="#cài-và-chạy">Cài đặt</a> ·
-  <a href="#kết-nối-nhà-cung-cấp">Kết nối</a> ·
-  <a href="#giao-việc-đầu-tiên">Giao việc đầu tiên</a> ·
-  <a href="docs/huong-dan.md">Hướng dẫn chi tiết</a> ·
-  <a href="#hỏi-đáp">Hỏi đáp</a>
+  <a href="#install-and-run">Install</a> ·
+  <a href="#connect-the-providers">Connect</a> ·
+  <a href="#the-first-request">First request</a> ·
+  <a href="#whats-included">Features</a> ·
+  <a href="docs/huong-dan.md">Detailed guide (VI)</a>
 </p>
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/tong-quan-sang.png" />
-  <img src="docs/images/tong-quan-toi.png" alt="Trang Tổng quan: các dự án bên trái, bốn nhà cung cấp bên phải, dải nối dày mỏng theo số việc" />
+  <img src="docs/images/tong-quan-toi.png" alt="Overview: projects on the left, the four providers on the right, ribbons scaled to the work between them" />
 </picture>
 
-Bạn viết điều muốn làm. Một model làm **trưởng nhóm** đọc dự án, chia thành các việc, giao từng việc cho model hợp với
-độ khó, soát lại kết quả rồi đưa thay đổi vào thư mục dự án. Bạn theo dõi và can thiệp trên một workflow, và dùng các gói
-thuê bao đang có thay vì khoá API.
+You write down what you want. One model, the **leader**, reads the project, splits the work into tasks, hands each task to a
+model that fits how hard it is, checks the result, and puts the changes into your project folder. You watch and step in on a workflow. It runs on
+the subscriptions you already have instead of API keys.
 
-- **Một bảng, bốn nhà cung cấp.** Bên nào gần hết hạn mức thì việc mới tự sang bên kế tiếp.
-- **Nhiều agent chạy song song mà không đè lên nhau.** Mỗi việc một nhánh git riêng, tệp nào do việc nào giữ đều khai báo trước.
-- **Workflow ở cả ba cấp.** Dự án, luồng việc, nhiệm vụ: các ô nối nhau từ trên xuống, vài trăm việc vẫn xem được. Có cả dạng danh sách.
-- **Can thiệp lúc nào cũng được.** Nhắn agent đang chạy, duyệt lệnh, đổi model, thêm việc, nối lại phụ thuộc, làm lại một phần hay từ đầu.
-- **Không bao giờ tự đẩy mã.** Thay đổi vào dự án ở dạng chưa commit. Agent bị chặn `git push` và mở pull request.
-- **Chạy trên máy bạn.** Node thuần, không gói phụ thuộc, không cần build, không có máy chủ ở giữa.
+- **English & Vietnamese UI.** Defaults to English; switch between English and Vietnamese anytime from the top bar or **Settings > App**.
+- **One board, four providers.** When one gets close to its limit, new work moves to the next one. Multi-account support for Claude, Google, and ChatGPT.
+- **Many agents at once without overwriting each other.** Every task has its own git branch and declares which files it owns beforehand. Dependency-blocking tasks are prioritized automatically.
+- **A workflow at all three levels.** Project, line of work, mission: connected boxes from top to bottom, readable even with hundreds of tasks, plus a list view.
+- **Step in at any time.** Message a running agent, approve commands, switch models, add tasks, rewire dependencies, let an agent resolve merge conflicts, or redo a part or everything.
+- **Never pushes by itself.** Changes arrive in your project uncommitted. Agents are refused `git push` and opening pull requests.
+- **Runs on your machine.** Plain Node.js, zero dependencies, no build step, no relay server. Tested in CI on Windows, macOS, and Linux.
 
-## Ảnh
-
-| Workflow của một nhiệm vụ | Cả dự án trong một hình |
+| Workflow of one mission | A whole project in one picture |
 |---|---|
-| ![Workflow của một nhiệm vụ: yêu cầu, kế hoạch, các việc nối nhau, lần soát](docs/images/workflow-nhiem-vu.png) | ![Workflow của dự án: các luồng việc, trong đó là nhiệm vụ và việc](docs/images/workflow-du-an.png) |
-| **Xem agent đang làm gì, từng bước** | **Xem thay đổi và nhận xét từng dòng** |
-| ![Diễn biến của một việc](docs/images/dien-bien.png) | ![Thay đổi của nhiệm vụ](docs/images/thay-doi.png) |
-| **Làm lại, chọn từ đâu** | **Ai làm việc gì** |
-| ![Hộp thoại Làm lại với ba mức](docs/images/lam-lai.png) | ![Cách giao việc, thứ tự nhà cung cấp và ngưỡng nhường việc](docs/images/dieu-phoi.png) |
+| ![Workflow of a mission](docs/images/workflow-nhiem-vu.png) | ![Workflow of a project](docs/images/workflow-du-an.png) |
+| **What an agent is doing, step by step** | **Changes, with a comment on any line** |
+| ![Steps of a task](docs/images/dien-bien.png) | ![Changes of a mission](docs/images/thay-doi.png) |
+| **Do it again, from where you choose** | **Who does what** |
+| ![The dialog for doing a mission again](docs/images/lam-lai.png) | ![How work is given out: the order of the providers and their thresholds](docs/images/dieu-phoi.png) |
 
-Dự án, tài khoản và con số trong ảnh là dữ liệu mẫu của `npm run demo`.
+Projects, accounts, and numbers in the screenshots are the sample data from `npm run demo`.
 
-## Xem thử trước, không cần tài khoản
+## Try it without any account
 
 ```bash
 git clone https://github.com/babyvibe/workboard.git
@@ -53,17 +52,17 @@ cd workboard
 npm run demo
 ```
 
-Mở http://127.0.0.1:7792. Bảng mẫu có sẵn vài dự án và agent giả lập: không gọi AI thật, không tốn token, không đụng tới dữ liệu của bạn.
+Open http://127.0.0.1:7792. The demo uses sample projects and stand-in agents: no real AI is called, no tokens are spent, and none of your data is read.
 
-## Cần có gì
+## Requirements
 
-- [Node.js](https://nodejs.org) 22 trở lên. Trên Windows tránh các bản 24.0 đến 24.15: chúng có [lỗi](https://github.com/nodejs/node/issues/63620) làm chương trình thỉnh thoảng tắt đột ngột
-- [Git](https://git-scm.com) 2.26 trở lên
-- Ít nhất một trong bốn nhà cung cấp ở mục [Kết nối](#kết-nối-nhà-cung-cấp)
+- [Node.js](https://nodejs.org) 22 or newer. On Windows, avoid 24.0 to 24.15: a [Node bug](https://github.com/nodejs/node/issues/63620) there can terminate a process unexpectedly.
+- [Git](https://git-scm.com) 2.26 or newer.
+- At least one of the four providers below.
 
-Mới chạy thử trên Windows 11. Mã có xử lý macOS và Linux nhưng chưa được kiểm chứng ở đó: gặp lỗi thì mở issue giúp.
+CI runs on Windows, macOS, and Linux with Node 22. If you hit a platform-specific issue, please open an issue.
 
-## Cài và chạy
+## Install and run
 
 ```bash
 git clone https://github.com/babyvibe/workboard.git
@@ -71,140 +70,89 @@ cd workboard
 npm start
 ```
 
-Bảng mở ở http://127.0.0.1:7790. Không có `npm install`, vì Workboard không dùng gói phụ thuộc nào.
+The board opens at http://127.0.0.1:7790. There is no `npm install`, because Workboard has zero runtime dependencies.
 
-Muốn máy chủ chạy nền, không phải giữ cửa sổ terminal:
+| Command | What it does |
+|---|---|
+| `node launch.mjs` | Starts the server in the background if needed and opens the board in its own window |
+| `node launch.mjs --status` / `--stop` | Checks whether the server is running / stops it |
+| `node scripts/shortcuts.mjs` | Creates Desktop and Start menu shortcuts (Windows) |
 
-```bash
-node launch.mjs
-```
+## Connect the providers
 
-Trên Windows, lệnh sau tạo biểu tượng trên màn hình và trong Start:
+**One** provider is enough. Open **Settings > Connections** to see what is connected or missing.
 
-```bash
-node scripts/shortcuts.mjs
-```
-
-Tắt ở Cài đặt > Ứng dụng, hoặc `node launch.mjs --stop`. Cập nhật bằng `git pull` rồi mở lại.
-
-## Kết nối nhà cung cấp
-
-Có **một** bên là chạy được. Càng nhiều bên thì càng ít phải chờ hạn mức. Bảng báo bên nào còn thiếu gì ở Cài đặt > Kết nối.
-
-| | Cần | Cài và đăng nhập |
+| | Needs | Install and sign in |
 |---|---|---|
-| **Claude** | Gói Claude có Claude Code | `npm install -g @anthropic-ai/claude-code`, rồi `claude auth login` ([tài liệu](https://code.claude.com/docs/en/setup)) |
-| **Google** | Gói Google AI Pro hoặc Ultra | Windows: `winget install Google.AntigravityCLI`<br>macOS, Linux: `curl -fsSL https://antigravity.google/cli/install.sh \| bash`<br>Rồi bấm **Đăng nhập** ngay trên bảng |
-| **ChatGPT** | Gói ChatGPT có Codex | `npm install -g @openai/codex`, rồi `codex login` |
-| **DeepSeek** | Khoá API, trả tiền theo token | Cần Claude Code như trên. Tạo khoá ở [platform.deepseek.com](https://platform.deepseek.com/api_keys) rồi dán vào Cài đặt > Kết nối |
+| **Claude** | A Claude plan with Claude Code | `npm install -g @anthropic-ai/claude-code`, then `claude auth login` ([docs](https://code.claude.com/docs/en/setup)) |
+| **Google** | Google AI Pro or Ultra | Windows: `winget install Google.AntigravityCLI`<br>macOS, Linux: `curl -fsSL https://antigravity.google/cli/install.sh \| bash`<br>Then click **Sign in** on the board |
+| **ChatGPT** | A ChatGPT plan with Codex | `npm install -g @openai/codex`, then `codex login` |
+| **DeepSeek** | An API key, billed per token | Needs Claude Code as above. Create a key at [platform.deepseek.com](https://platform.deepseek.com/api_keys) and paste it under **Settings > Connections** |
 
-- Đã đăng nhập sẵn các chương trình này trên máy thì Workboard dùng luôn, không phải đăng nhập lại.
-- Cài thêm khi bảng đang mở thì bấm **Đọc lại** ở bên đó, không phải bật lại bảng.
-- Google và ChatGPT thêm được nhiều tài khoản. Mỗi lúc dùng một tài khoản, và chỉ đổi khi bạn chọn.
-- Claude chạy trên đúng tài khoản Claude Code đang đăng nhập ở máy.
+CLIs you are already signed in to work immediately; if you install one while the board is open, click **Reload** on its card.
+Claude, Google, and ChatGPT all support multiple accounts.
 
-## Giao việc đầu tiên
+## The first request
 
-1. Bấm **Thêm dự án**, chọn thư mục mã nguồn.
-2. Viết việc cần làm vào ô giao việc, càng cụ thể càng tốt. Ví dụ: *"Thêm trang đổi mật khẩu, có kiểm tra độ mạnh và test."*
-3. Bấm **Giao việc**. Trưởng nhóm đọc dự án, chia việc, rồi đội bắt đầu. Thay đổi nhỏ thì chọn **Một việc** cho nhanh và rẻ.
-4. Bấm vào một ô trên workflow để xem agent đang làm gì. Có gì cần bạn thì chuông trên thanh trên cùng báo.
-5. Xong thì thay đổi nằm trong thư mục dự án, **chưa commit**. Bạn xem rồi tự commit, hoặc bấm **Commit** trên nhiệm vụ.
+1. Click **Add project** and choose a source folder.
+2. Describe what you want in the composer, as concretely as you can.
+3. Click **Assign**. The leader reads the project, splits the work, and starts the team. For a small change, choose **Single task**.
+4. Click any node in the workflow to watch its agent step by step. The bell in the top bar highlights anything waiting on you.
+5. Finished changes land in your project folder **uncommitted**. Review and commit yourself, or click **Commit** on the mission.
 
-Chưa ưng thì viết điều cần sửa vào ô ở cuối trang nhiệm vụ: đúng agent đã viết phần đó sửa tiếp. Sai hướng hẳn thì bấm **Làm lại**.
+Not quite right? Write a follow-up in the box at the bottom of the mission and the agent that wrote that part continues in its session. Wrong direction? Click **Redo** and choose unfinished tasks only, the same plan from scratch, or a brand-new plan.
 
-## Những thứ hay dùng
+## What's included
 
-**Cách giao việc** (nút trên thanh trên cùng). *Tự động*: đi theo thứ tự nhà cung cấp bạn sắp, bên nào đầy dần thì nhường việc nhẹ
-trước, việc khó sau. *Tiết kiệm Claude*: Claude chỉ làm việc khó và lập kế hoạch. *Chỉ một bên*: mọi việc ở bên bạn chọn.
+- **Operating presets.** Pick **Economy**, **Balanced**, or **Thorough** in one click from Settings or the composer.
+- **Smarter quality checks.** Baseline-aware project checks separate pre-existing failures from new regressions, optional fast per-task quick checks catch bugs early, repeated identical error loops stop automatically, and clipped logs preserve the first root-cause error.
+- **Risk-based review.** Keep routine edits lightweight while requiring strict per-task leader review on sensitive paths (payments, auth, security).
+- **Reliability & merge recovery.** Stalled agents are flagged automatically after a configurable idle threshold; final merge conflicts offer a one-click **Ask agent to resolve conflicts** action.
+- **Token & cost visibility.** Per-mission token caps, a lean Codex profile (stripping unused MCP/plugins), and an approved-task ledger on the Overview (approved tasks, first-pass rate, tokens/task, cost/task).
+- **Project memory & pinned contracts.** Share conventions across all lines of work with Git SHA staleness badges, and pin API/interface contracts in the plan so frontend and backend tasks stay in sync.
 
-**Số agent chạy cùng lúc.** Từ 1 đến 50, mặc định 2. Có số bấm sẵn và ô tự nhập, kèm lời báo khi quá sức máy.
+## From inside Claude Code
 
-**Làm lại.** Ba mức: chỉ phần chưa xong, giữ kế hoạch và làm lại mọi việc, hoặc lập kế hoạch mới. Hộp thoại nói rõ sẽ mất gì trước khi bạn bấm.
+Under **Settings > App**, click **Install into Claude Code** and reopen your Claude session. Then simply say:
 
-**Nhắn giữa chừng.** Đổi ý khi đội đang chạy thì viết vào ô cuối trang nhiệm vụ. Trưởng nhóm sửa yêu cầu của việc chưa chạy, nhắn agent đang
-chạy, thêm hoặc bớt việc.
+> Give this to the team: add an Excel export to the report page, then open the app and check it.
 
-**Luồng việc.** Các yêu cầu cùng chủ đề nằm trong một luồng có ghi nhớ, nên yêu cầu sau không phải tìm hiểu lại từ đầu.
+Claude delegates the request, waits for completion, tests the result with its own browser and skills, and sends back any remaining issues.
+For a `/workboard` slash command, copy [`skill/workboard`](skill/workboard) into `~/.claude/skills/` and set the folder path at the top of `SKILL.md`.
 
-**Trưởng nhóm soát lại.** Mặc định soát một lần khi mọi việc xong. Chưa đạt thì trả về cho chính agent đã làm.
+## Safety and privacy
 
-**Lệnh kiểm tra của dự án.** Ghi `npm test` ở tab Cài đặt dự án, Workboard tự chạy trên kết quả trước khi giao cho bạn.
+- The server binds to `127.0.0.1` only and rejects cross-origin requests from other web pages.
+- Workboard has no telemetry and no relay server. Your code goes only to the providers you enable, through their official CLIs.
+- **OS keychain storage.** Your DeepSeek API key is stored via the OS keychain (Windows DPAPI, macOS Keychain, Linux `secret-tool`) rather than plain text.
+- **Environment isolation.** Sensitive environment variables (cloud, VCS, database, and API secrets) are filtered out of agent subprocesses, and `.env` sharing per project can be set to **copy `.env`**, **use `.env.example`**, or **none**.
+- **Scope & git guards.** Lines of work can restrict editable paths (blocking merges outside scope until you explicitly approve), and `git push`, pull requests, repo creation, and releases are blocked for all agents.
+- Each provider's own subscription terms apply. Do not use accounts that belong to somebody else.
 
-Mọi phần được mô tả đầy đủ trong [hướng dẫn chi tiết](docs/huong-dan.md).
+## Configuration via `.env`
 
-## Dùng ngay trong Claude Code
+Copy `.env.example` to `.env`:
 
-Ở Cài đặt > Ứng dụng bấm **Cài vào Claude Code**, rồi mở lại phiên Claude. Từ đó chỉ cần nói:
-
-> Giao việc này cho đội: thêm xuất Excel cho trang báo cáo, xong thì mở app kiểm tra giúp tôi.
-
-Claude chuyển yêu cầu cho đội, đợi, tự chạy thử kết quả bằng trình duyệt và skill của nó, rồi gửi lại cho đội những chỗ còn sai.
-
-Muốn gõ `/workboard` để mở bảng và giao việc thì chép thư mục [`skill/workboard`](skill/workboard) vào `~/.claude/skills/` và sửa đường
-dẫn ở đầu tệp `SKILL.md`.
-
-## An toàn và riêng tư
-
-- Máy chủ chỉ nghe trên `127.0.0.1` và từ chối yêu cầu đến từ trang web khác.
-- Workboard không có máy chủ riêng và không gửi thống kê đi đâu. Mã nguồn của bạn đi tới nhà cung cấp mà bạn cho nhận việc, qua chương
-  trình chính thức của họ, như khi bạn tự dùng chương trình đó.
-- Workboard không đọc mật khẩu. Đăng nhập diễn ra trên trang của từng hãng. Khoá DeepSeek lưu ở `~/.workboard/secrets.json` trên máy
-  bạn, dạng chữ thường.
-- Agent sửa tệp trong thư mục riêng của đội. Lệnh cần duyệt thì hỏi bạn, đổi được ở Cài đặt > An toàn. Chỉ chọn "Tự cho phép" với dự án bạn tin.
-- `git push`, mở hay gộp pull request, tạo repo hay release bị chặn ở mọi agent. Những việc đó chỉ chạy khi chính bạn bấm nút.
-- Dùng gói thuê bao nào thì theo điều khoản của hãng đó. Đừng dùng tài khoản của người khác.
-
-## Đổi cổng, thư mục dữ liệu
-
-Chép `.env.example` thành `.env` rồi bỏ dấu `#` ở dòng cần đổi:
-
-| Biến | Mặc định |
+| Variable | Default |
 |---|---|
 | `WORKBOARD_PORT` | `7790` |
 | `WORKBOARD_HOME` | `~/.workboard` |
-| `WORKBOARD_BROWSER` | Chrome hoặc Edge ở cửa sổ riêng (Windows), trình duyệt mặc định ở máy khác |
-| `WORKBOARD_CLAUDE_BIN`, `WORKBOARD_AGY_BIN`, `WORKBOARD_CODEX_BIN` | Tự tìm |
+| `WORKBOARD_BROWSER` | Chrome or Edge app window (Windows), default browser elsewhere |
+| `WORKBOARD_CLAUDE_BIN`, `WORKBOARD_AGY_BIN`, `WORKBOARD_CODEX_BIN` | Auto-detected |
 
-## Hỏi đáp
+A second instance on the same machine needs both its own port and its own `WORKBOARD_HOME` folder.
 
-**Có cần khoá API của Claude, Google hay OpenAI không?**
-Không. Ba bên đó chạy trên gói thuê bao bạn đã đăng nhập. Chỉ DeepSeek cần khoá.
-
-**Hết hạn mức giữa chừng thì sao?**
-Việc sang bên kế tiếp theo thứ tự. Ở chế độ chỉ một bên thì việc chờ, tới giờ mở lại tự chạy tiếp, không mất phần đã làm.
-
-**Đội làm hỏng thì lấy lại thế nào?**
-Thay đổi chưa commit thì bấm **Gỡ khỏi thư mục dự án** trên nhiệm vụ. Đã commit thì dùng git như thường.
-
-**Dùng được với thư mục không có git không?**
-Được. Workboard giữ một kho git riêng cho thư mục đó, nằm ngoài dự án của bạn.
-
-**Model mới không chạy được?**
-Thường là do Claude Code cũ. Cập nhật Claude Code, rồi bấm kiểm tra cạnh model ở Cài đặt > Đội và model.
-
-**Cổng 7790 đang bận?**
-Một chương trình khác đang dùng cổng đó: đổi `WORKBOARD_PORT` trong `.env`. Còn nếu Workboard đã chạy sẵn thì `npm start` chỉ mở lại
-bảng, không bật thêm.
-
-**Tốn token hơn dùng một agent không?**
-Mỗi agent mới phải tự định hướng nên chia việc có tốn thêm. Thay đổi nhỏ thì chọn **Một việc**. Đội có lợi khi mục tiêu lớn và có nhiều
-phần độc lập.
-
-## Phát triển
+## Development
 
 ```bash
 npm test
+npm run demo -- --all
 ```
 
-Test chạy với Claude Code, Antigravity CLI và Codex giả lập: không tốn token, mỗi tệp test một thư mục dữ liệu tạm. Làm giao diện thì
-dùng `npm run demo -- --all`, có đủ mọi tình huống. Cấu trúc mã ở [hướng dẫn chi tiết](docs/huong-dan.md#mã-nguồn-và-kiểm-thử).
+Tests run against stand-ins for Claude Code, Antigravity CLI, and Codex: no real tokens are spent, and each test file uses an isolated temporary data folder. The second command launches a demo board showcasing every UI state.
 
-Những gì chưa làm được: [Giới hạn hiện tại](docs/huong-dan.md#giới-hạn-hiện-tại).
+## License
 
-## Giấy phép
+[MIT](LICENSE). For third-party logos and design tokens used here, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-[MIT](LICENSE). Logo và bộ quy tắc thiết kế dùng trong dự án: xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-Claude, Gemini, ChatGPT, DeepSeek và logo của họ là nhãn hiệu của các chủ sở hữu tương ứng. Dự án này độc lập, không thuộc và không được
-các hãng đó bảo trợ.
+Claude, Gemini, ChatGPT, DeepSeek and their logos are trademarks of their respective owners. This project is independent and is not affiliated with or endorsed by them.

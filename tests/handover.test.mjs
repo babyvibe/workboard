@@ -214,6 +214,55 @@ test('dropping a handed-over mission takes its changes out again, unless the fil
   assert.equal(missionOf(await ctx.snapshot(), b.id).status, 'done');
 });
 
+test('dropping a mission brings back an edit of the user that the team had undone', async () => {
+  const repo = ctx.makeRepo('undone-edit');
+  write(repo, 'mine.js', 'committed');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'mine');
+  write(repo, 'mine.js', 'my edit, not committed\n');
+  const workspace = await workspaceFor(repo);
+
+  const mission = await give(workspace, 'Bỏ phần đang sửa dở [[write:mine.js|committed]]');
+  await ctx.until(settled(mission.id), 'the mission');
+  assert.equal(git(repo, 'status', '--porcelain'), '', 'the folder looks as if somebody had committed');
+  await ctx.api('POST', `/api/missions/${mission.id}/discard`);
+  assert.equal(read(repo, 'mine.js'), 'my edit, not committed\n');
+});
+
+test('a file the team moved is committed as moved: its old name goes with it', async () => {
+  const repo = ctx.makeRepo('moved');
+  write(repo, 'src/before.js', Array.from({ length: 30 }, (_, i) => `line ${i}\n`).join(''));
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'before');
+  const workspace = await workspaceFor(repo);
+
+  const mission = await give(workspace, 'Đổi tên tệp [[git:mv src/before.js src/after.js]]');
+  const done = await ctx.until(settled(mission.id), 'the mission');
+  assert.deepEqual([...done.worktree.delivered.files].sort(), ['src/after.js', 'src/before.js']);
+  await ctx.api('POST', `/api/missions/${mission.id}/commit`);
+  assert.equal(git(repo, 'status', '--porcelain'), '', 'nothing of it is left behind uncommitted');
+  assert.equal(git(repo, 'ls-files', 'src'), 'src/after.js');
+});
+
+test('a part of a difference is taken by the names of its files, whatever characters they have', async () => {
+  const { applyDiff, asCommitted, changedBetween } = await import('../src/git.mjs');
+  const repo = ctx.makeRepo('names');
+  const names = ['app/[id]/page.js', 'app/i/page.js', 'app/*.js', 'Tài liệu.md'].filter((name) => process.platform !== 'win32' || !name.includes('*'));
+  for (const name of names) write(repo, name, 'v1\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'v1');
+  const from = git(repo, 'rev-parse', 'HEAD');
+  for (const name of names) write(repo, name, 'v2\n');
+  git(repo, 'commit', '-qam', 'v2');
+  assert.deepEqual((await changedBetween(repo, from, 'HEAD')).sort(), [...names].sort());
+
+  const only = ['app/[id]/page.js', 'Tài liệu.md'];
+  assert.deepEqual(await applyDiff(repo, from, 'HEAD', { reverse: true, only }), { ok: true });
+  assert.deepEqual(names.filter((name) => read(repo, name) === 'v1\n').sort(), [...only].sort());
+  assert.deepEqual((await asCommitted(repo, names)).sort(), names.filter((name) => !only.includes(name)).sort());
+  assert.deepEqual(await applyDiff(repo, from, 'HEAD', { reverse: true, only: [] }), { ok: true, empty: true }, 'no file is not every file');
+});
+
 test('the handed-over files can be committed on request: as the user, and only those files', async () => {
   const repo = ctx.makeRepo('commit');
   write(repo, 'other.js', 'old\n');

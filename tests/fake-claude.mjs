@@ -83,10 +83,55 @@ const flag = (name) => {
   return index >= 0 ? argv[index + 1] : null;
 };
 const has = (name) => argv.includes(name);
-/** "2h", "4s", "300ms" in milliseconds. */
+const configDir = process.env.CLAUDE_CONFIG_DIR || '';
+const workboardHome = process.env.WORKBOARD_HOME || '';
+const isProfile = Boolean(
+  configDir && workboardHome && path.resolve(configDir).toLowerCase().startsWith(path.join(path.resolve(workboardHome), 'claude').toLowerCase() + path.sep),
+);
+const authFile = configDir ? path.join(configDir, '.credentials.json') : null;
+const metaFile = configDir ? path.join(configDir, '.claude.json') : path.join(os.homedir(), '.claude.json');
+const profileId = isProfile ? path.basename(path.dirname(path.resolve(configDir))) : null;
+const readJsonFile = (file, fallback = null) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return fallback;
+  }
+};
+const readCredentials = () => (authFile ? readJsonFile(authFile) : null);
+const accountSettings = configDir ? readJsonFile(path.join(configDir, '.fake-claude.json'), {}) || {} : {};
+const accountEmail = () => {
+  const creds = readCredentials();
+  return creds?.email || creds?.claudeAiOauth?.email || readJsonFile(metaFile)?.oauthAccount?.emailAddress || null;
+};
+const accountName = () => {
+  if (!isProfile) return 'machine';
+  const email = accountEmail();
+  return email ? email.split('@')[0] : profileId || 'profile';
+};
+/** "2h", "4s", "300ms" in milliseconds; a bare number is seconds. */
 const durationMs = (text) => {
-  const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)$/.exec(String(text || '').trim());
-  return m ? Number(m[1]) * { ms: 1, s: 1000, m: 60_000, h: 3600_000, d: 86_400_000 }[m[2]] : null;
+  const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?$/i.exec(String(text || '').trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  return n * { ms: 1, s: 1000, m: 60_000, h: 3600_000, d: 86_400_000 }[(m[2] || 's').toLowerCase()];
+};
+const markApplies = (mark) => {
+  if (!mark?.arg) return true;
+  const wanted = mark.arg.trim();
+  const names = new Set([isProfile ? null : 'machine', accountName(), accountEmail(), profileId].filter(Boolean).map((v) => String(v).toLowerCase()));
+  if (names.has(wanted.toLowerCase())) return true;
+  // "1h|hai" or "2h": a time in front only says how long the limit lasts.
+  const after = wanted.includes('|') ? wanted.slice(wanted.lastIndexOf('|') + 1) : wanted;
+  return names.has(after.toLowerCase());
+};
+const limitMark = (text, name) =>
+  [...text.matchAll(new RegExp(`\\[\\[${name}(?::([^\\]]*))?\\]\\]`, 'g'))].map((m) => ({ name, arg: m[1] || '' })).find(markApplies) || null;
+const limitReset = (mark) => {
+  const arg = mark?.arg || '';
+  if (!arg) return null;
+  const before = arg.includes('|') ? arg.slice(0, arg.lastIndexOf('|')) : arg;
+  return durationMs(before);
 };
 
 // Folders the run may read outside its working folder.
@@ -111,8 +156,75 @@ if (has('--version')) {
   process.exit(0);
 }
 if (argv.includes('auth') && argv.includes('status')) {
-  const loggedIn = process.env.FAKE_CLAUDE_LOGGED_OUT !== '1';
-  console.log(JSON.stringify({ loggedIn, authMethod: 'claude.ai', apiProvider: 'firstParty', email: loggedIn ? process.env.FAKE_CLAUDE_EMAIL || 'fake@example.com' : null, subscriptionType: loggedIn ? 'max' : null }));
+  const creds = readCredentials();
+  const meta = readJsonFile(metaFile)?.oauthAccount || {};
+  const machineIn = !isProfile && process.env.FAKE_CLAUDE_LOGGED_OUT !== '1';
+  const loggedIn = Boolean(creds) || machineIn;
+  const email = accountEmail() || (loggedIn ? 'fake@example.com' : null);
+  console.log(
+    JSON.stringify({
+      loggedIn,
+      authMethod: 'claude.ai',
+      apiProvider: 'firstParty',
+      email,
+      subscriptionType: creds?.subscriptionType || creds?.claudeAiOauth?.subscriptionType || meta.seatTier || (loggedIn ? 'team' : null),
+    }),
+  );
+  process.exit(0);
+}
+if (argv.includes('auth') && argv.includes('login')) {
+  const emailFlag = flag('--email');
+  console.log('Opening browser to sign in…');
+  console.log("If the browser didn't open, visit:");
+  console.log(`https://claude.ai/oauth/authorize?client_id=fake&state=${process.pid}`);
+  process.stdout.write('Paste code here if prompted > ');
+  setTimeout(() => {
+    process.stderr.write('\nError: login timed out waiting for authorization code\n');
+    process.exit(1);
+  }, Number(process.env.FAKE_CLAUDE_LOGIN_WAIT || 300_000));
+  const rl = readline.createInterface({ input: process.stdin });
+  let answered = false;
+  rl.on('line', (line) => {
+    answered = true;
+    const m = /code-([\w.]+)/.exec(line.trim());
+    if (!m && !emailFlag) {
+      process.stderr.write('Error: login failed: invalid authorization code\n');
+      process.exit(1);
+    }
+    const name = m ? m[1] : emailFlag.split('@')[0];
+    const email = emailFlag || `${name}@example.com`;
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.writeFileSync(
+      authFile,
+      JSON.stringify({
+        email,
+        subscriptionType: 'team',
+        claudeAiOauth: { accessToken: 'fake', refreshToken: 'fake', expiresAt: Date.now() + 86_400_000, subscriptionType: 'team', email },
+      }),
+    );
+    const meta = readJsonFile(metaFile, {}) || {};
+    meta.oauthAccount = { ...(meta.oauthAccount || {}), emailAddress: email, accountUuid: `fake-${name}`, seatTier: 'team_tier_1' };
+    fs.mkdirSync(path.dirname(metaFile), { recursive: true });
+    fs.writeFileSync(metaFile, JSON.stringify(meta));
+    console.log(`\nSigned in as ${email} (Claude).\n`);
+    process.exit(0);
+  });
+  rl.on('close', () => {
+    if (answered) return;
+    process.stderr.write('Error: login cancelled: no authorization code was entered\n');
+    process.exit(1);
+  });
+}
+if (argv.includes('auth') && argv.includes('logout')) {
+  try {
+    if (authFile) fs.rmSync(authFile, { force: true });
+    const meta = readJsonFile(metaFile, null);
+    if (meta?.oauthAccount) {
+      delete meta.oauthAccount;
+      fs.writeFileSync(metaFile, JSON.stringify(meta));
+    }
+  } catch {}
+  console.log('Signed out.\n');
   process.exit(0);
 }
 
@@ -182,7 +294,11 @@ const taskIn = (text) => {
 };
 const marksIn = (text) =>
   [...text.matchAll(/\[\[(\w+)(?::([^\]\n]*))?\]\]/g)].flatMap((m) => {
-    if (m[1] !== 'once') return [{ name: m[1], arg: m[2] || '' }];
+    if (m[1] !== 'once') {
+      const mark = { name: m[1], arg: m[2] || '' };
+      if (['limit', 'checklimit', 'planlimit', 'claudeauth'].includes(mark.name) && !markApplies(mark)) return [];
+      return [mark];
+    }
     const [, name, arg = ''] = /^(\w+)(?::(.*))?$/.exec(m[2] || '') || [];
     return name && firstTime(`${schemaKind || 'work'} ${taskIn(text)} ${m[0]}`) ? [{ name, arg }] : [];
   });
@@ -250,9 +366,9 @@ function result({ isError = false, text = '', subtype, apiStatus = null, structu
 
 function rateLimit(status = 'allowed', resetMs = null) {
   if (provider !== 'claude') return;
-  const reset = Number(resetMs || 3600_000);
-  const util = Number(process.env.FAKE_CLAUDE_UTIL ?? 0.35);
-  const util5 = Number(process.env.FAKE_CLAUDE_UTIL_5H ?? 0.1);
+  const reset = Number(resetMs || accountSettings.resetMs || 3600_000);
+  const util = Number(accountSettings.util ?? process.env.FAKE_CLAUDE_UTIL ?? 0.35);
+  const util5 = Number(accountSettings.util5h ?? process.env.FAKE_CLAUDE_UTIL_5H ?? 0.1);
   emit({
     type: 'rate_limit_event',
     rate_limit_info: {
@@ -345,7 +461,7 @@ async function turn(text) {
   interrupted = false;
   demo = scripted(text);
   init();
-  if (process.env.WORKBOARD_HOME) fs.appendFileSync(path.join(process.env.WORKBOARD_HOME, 'fake-claude-messages.log'), `${JSON.stringify({ kind: schemaKind || 'work', session: sessionId, provider, model, cwd, text })}\n`);
+  if (process.env.WORKBOARD_HOME) fs.appendFileSync(path.join(process.env.WORKBOARD_HOME, 'fake-claude-messages.log'), `${JSON.stringify({ kind: schemaKind || 'work', session: sessionId, provider, model, cwd, account: accountName(), text })}\n`);
   emit({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] }, isReplay: true, parent_tool_use_id: null, uuid: uuid() });
   await sleep(STEP);
 
@@ -369,7 +485,7 @@ async function turn(text) {
     if (mark('checkslow')) await sleep(Number(mark('checkslow').arg || 300));
     rateLimit();
     if (limit) {
-      rateLimit('rejected', durationMs(limit.arg));
+      rateLimit('rejected', limitReset(limit));
       result({ isError: true, text: 'Claude usage limit reached', apiStatus: 429 });
     } else if (mark('checkfail')) {
       result({ isError: true, text: 'Simulated check failure' });
@@ -442,7 +558,7 @@ async function turn(text) {
     if (demo.fail || /\[\[planfail\]\]/.test(text)) {
       result({ isError: true, text: typeof demo.fail === 'string' ? demo.fail : 'Simulated planning failure' });
     } else if (planLimit) {
-      rateLimit('rejected', durationMs(planLimit.arg));
+      rateLimit('rejected', limitReset(planLimit));
       result({ isError: true, text: 'Claude usage limit reached', apiStatus: 429 });
     } else {
       assistant([{ type: 'thinking', thinking: 'Đọc repo rồi chia việc.' }]);
@@ -520,7 +636,7 @@ async function turn(text) {
   for (const directive of directives) {
     if (interrupted) break;
     if (directive.name === 'limit' && provider === 'claude') {
-      rateLimit('rejected', durationMs(directive.arg));
+      rateLimit('rejected', limitReset(directive));
       result({ isError: true, text: 'Claude usage limit reached', apiStatus: 429 });
       busy = false;
       return;

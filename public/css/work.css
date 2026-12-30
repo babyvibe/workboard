@@ -163,9 +163,9 @@
   inset: 0;
   border-radius: inherit;
   background: linear-gradient(90deg, transparent, var(--primary), transparent);
-  animation: sheen 1.6s ease-in-out infinite;
+  animation: passing 1.6s ease-in-out infinite;
 }
-@keyframes sheen {
+@keyframes passing {
   from {
     translate: -100% 0;
   }
@@ -311,6 +311,42 @@
 .item .when {
   min-width: 88px;
   text-align: right;
+}
+/* Very many missions as one list, cut down to a lane or to a name. */
+.lanes-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+.lanes-bar.lanes-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lanes-pick {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lanes-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 12px 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.lanes-name > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--s);
+}
+.past > .btn {
+  flex: none;
 }
 .acts-pop {
   width: 304px;
@@ -866,6 +902,10 @@ pre.code {
   }
   .item .when {
     min-width: 0;
+  }
+  /* The name needs the room more than how long ago it was. */
+  .lanes-list .asks .meta {
+    display: none;
   }
 }
 @media (max-width: 640px) {

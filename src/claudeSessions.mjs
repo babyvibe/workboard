@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import * as claude from './claudeAccounts.mjs';
 import { paths } from './paths.mjs';
 import { clip, readJson } from './util.mjs';
 
@@ -18,7 +19,8 @@ const TAIL_BYTES = 384 * 1024;
 const TAIL_BYTES_WIDE = 6 * 1024 * 1024;
 const ACTIVE_WITHIN = 3 * 60_000;
 
-const projectsRoot = () => path.join(paths.claudeConfig, 'projects');
+/** Sessions belong to the account in use: each Claude account keeps its own config folder. */
+const projectsRoot = () => path.join(claude.configDirFor(claude.activeAccount()), 'projects');
 const sameText = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
 export const projectSlug = (dir) => path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-');
@@ -206,7 +208,8 @@ function ofWorkboard(dir) {
  * folders and the working folders of Workboard's agents are left out.
  */
 export function knownProjects({ refresh = false, includeTemp = false } = {}) {
-  if (projectCache && !refresh && Date.now() - projectCache.at < 20_000) return projectCache.list;
+  const activeId = claude.activeAccount().id;
+  if (projectCache && !refresh && projectCache.account === activeId && Date.now() - projectCache.at < 20_000) return projectCache.list;
   const root = projectsRoot();
   const byPath = new Map();
   const note = (dir) => {
@@ -217,7 +220,13 @@ export function knownProjects({ refresh = false, includeTemp = false } = {}) {
     return byPath.get(key);
   };
 
-  const config = readJson(paths.claudeUser, null);
+  // Claude Code keeps its list of projects beside its config folder, or inside it when the folder is set by hand.
+  const account = claude.activeAccount();
+  const dir = claude.configDirFor(account);
+  const config =
+    account?.kind === 'machine' && !process.env.CLAUDE_CONFIG_DIR
+      ? readJson(path.join(os.homedir(), '.claude.json'), null)
+      : readJson(path.join(dir, '.claude.json'), null);
   const bySlug = new Map();
   for (const dir of Object.keys(config?.projects || {})) {
     const entry = note(dir);
@@ -272,6 +281,6 @@ export function knownProjects({ refresh = false, includeTemp = false } = {}) {
     .map((p) => ({ ...p, name: path.basename(p.path) }))
     .sort((a, b) => b.lastUsed - a.lastUsed)
     .slice(0, 60);
-  projectCache = { at: Date.now(), list };
+  projectCache = { at: Date.now(), list, account: activeId };
   return list;
 }

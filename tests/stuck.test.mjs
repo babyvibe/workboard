@@ -316,20 +316,78 @@ test('a run that failed keeps its unsaved work in its folder, and the task reads
 
 test('a run whose folder cannot be set up has ended, and the task can be tried again', async () => {
   const m = await start('Không mở được', [{ key: 'mo', title: 'Mở', brief: '[[rawwrite:mo.txt|mo]]' }], { autoStart: false });
-  const { slugify } = await import('../src/util.mjs');
   const [task] = tasksIn(await t.snapshot(), m.id);
-  const inTheWay = path.join(process.env.WORKBOARD_HOME, 'worktrees', `${slugify(workspace.name, 20)}-${workspace.id.slice(-4)}`, `${slugify(m.title, 28)}-${m.id.slice(-6)}--mo-${task.id.slice(-4)}`);
-  fs.mkdirSync(inTheWay, { recursive: true });
-  fs.writeFileSync(path.join(inTheWay, 'la.txt'), 'có sẵn');
+  // Its branch is open in a folder of the user's own, and git lets no second folder have it.
+  const elsewhere = path.join(t.root, 'cho-khac');
+  git(repo, 'worktree', 'add', '-q', '-b', `wbt/${m.id.slice(-6)}/mo-${task.id.slice(-6)}`, elsewhere);
   await t.api('POST', `/api/missions/${m.id}/start`);
   const failed = await t.until(taskAt(m.id, 'failed'), 'the task could not start');
-  assert.match(failed.error, /Không khởi động được: Không tạo được thư mục làm việc/);
+  assert.match(failed.error, /Không khởi động được: Không tạo được thư mục làm việc: .*cho-khac/, 'with what git said about it');
+  assert.ok(fs.existsSync(path.join(elsewhere, 'package.json')), 'that folder is not ours to clear away');
   const s = await t.until((now) => (missionIn(now, m.id).status === 'attention' ? now : null), 'the user is asked');
   assert.equal(s.runs.find((r) => r.id === failed.lastRunId).status, 'failed');
   assert.ok(s.runs.find((r) => r.id === failed.lastRunId).endedAt);
-  fs.rmSync(inTheWay, { recursive: true });
+  git(repo, 'worktree', 'remove', '--force', elsewhere);
   await t.api('POST', `/api/tasks/${task.id}/retry`);
   await t.until((now) => missionIn(now, m.id).status === 'review', 'the second try worked');
+});
+
+test('folders that a stopped server was still setting up are set up again', async () => {
+  const { slugify } = await import('../src/util.mjs');
+  const m = await start('Bị tắt giữa chừng', [{ key: 'do', title: 'Dở', brief: '[[rawwrite:dodang.txt|xong]]' }], { autoStart: false });
+  const [task] = tasksIn(await t.snapshot(), m.id);
+  const own = path.join(t.root, 'cua-nguoi-dung');
+  fs.mkdirSync(own);
+  fs.writeFileSync(path.join(own, 'giu.txt'), 'giữ');
+  const place = path.join(process.env.WORKBOARD_HOME, 'worktrees', `${slugify(workspace.name, 20)}-${workspace.id.slice(-4)}`, `${slugify(m.title, 28)}-${m.id.slice(-6)}`);
+  const half = [[place, `wb/${path.basename(place)}`], [`${place}--${task.id.slice(2)}`, `wbt/${m.id.slice(-6)}/do-${task.id.slice(-6)}`]];
+  for (const [dir, branch] of half) {
+    // As git leaves it: on its list and locked, its index too, with some of the files. And a link Workboard had made by then.
+    git(repo, 'worktree', 'add', '-q', '-b', branch, dir);
+    git(repo, 'worktree', 'lock', '--reason', 'initializing', dir);
+    fs.rmSync(path.join(dir, 'package.json'));
+    fs.writeFileSync(lockOf(dir), '');
+    fs.symlinkSync(own, path.join(dir, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+  }
+  await t.api('POST', `/api/missions/${m.id}/start`);
+  const s = await t.until((now) => (missionIn(now, m.id).status === 'review' ? now : null), 'the mission finished');
+  assert.equal(missionIn(s, m.id).worktree.path, place, 'in a folder of its own, not in the project itself');
+  assert.equal(firstTask(s, m.id).attempts, 1);
+  assert.deepEqual(firstTask(s, m.id).changedFiles, ['dodang.txt'], 'the files that were missing did not count as deleted');
+  assert.equal(git(place, 'show', 'HEAD:dodang.txt'), 'xong');
+  assert.equal(fs.readFileSync(path.join(own, 'giu.txt'), 'utf8'), 'giữ', 'nothing was deleted through a link');
+});
+
+test('a project with very long paths gets folders with short names, and hears what to do when even those are too long', { skip: process.platform !== 'win32' && 'only Windows has the limit' }, async () => {
+  const { slugify } = await import('../src/util.mjs');
+  const root = path.join(process.env.WORKBOARD_HOME, 'worktrees');
+  const title = 'Một nhiệm vụ có cái tên thật là dài';
+  /** A project whose longest file does not fit, by one character, below a folder of this length. */
+  const project = async (name, tooLong) => {
+    const dir = t.makeRepo(name);
+    const file = `dai/${'thu-muc-'.repeat(5)}/`.padEnd(259 - tooLong, 'x');
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), 'dài\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'tệp có đường dẫn dài');
+    return { file, ws: await t.api('POST', '/api/workspaces', { path: dir }) };
+  };
+  const go = async ({ ws }) => {
+    const m = await t.api('POST', '/api/missions', { workspaceId: ws.id, mode: 'manual', title, tasks: [{ key: 'mot-viec-ten-cung-dai-nua', title: 'Việc', role: 'build', tier: 'medium', brief: '[[rawwrite:moi.txt|moi]]' }] });
+    return t.until((s) => (['review', 'done'].includes(missionIn(s, m.id).status) ? { m: missionIn(s, m.id), task: firstTask(s, m.id) } : null), 'the mission finished');
+  };
+
+  const full = path.join(root, `${slugify('kho-dai', 20)}-0000`, `${slugify(title, 28)}-000000`);
+  const long = await project('kho-dai', full.length);
+  const one = await go(long);
+  assert.equal(one.m.worktree.path, path.join(root, one.m.id.slice(2)));
+  assert.equal(one.task.work.path, `${one.m.worktree.path}--${one.task.id.slice(2)}`);
+  assert.ok(fs.existsSync(path.join(one.m.worktree.path, long.file)));
+  assert.deepEqual(one.task.changedFiles, ['moi.txt']);
+
+  const none = await go(await project('kho-qua-dai', path.join(root, '0000000000').length));
+  assert.equal(none.m.worktree, null, 'the team works in the project folder instead');
+  assert.match(none.m.feed.map((f) => f.text).join('\n'), /quá 259 ký tự.*git config --global core\.longpaths true/);
 });
 
 // ---------------------------------------------------------------------- tasks that got lost while the server runs

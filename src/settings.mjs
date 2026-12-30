@@ -8,8 +8,23 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const ROUTING_MODES = ['auto', 'save', 'claude', 'google', 'chatgpt', 'deepseek'];
 export const PROVIDER_IDS = ['claude', 'google', 'chatgpt', 'deepseek'];
 export const PERMISSIONS = ['ask', 'allow', 'deny'];
-export const REVIEW_SCOPES = ['off', 'task', 'mission', 'both'];
+export const REVIEW_SCOPES = ['off', 'task', 'mission', 'both', 'risk'];
 export const HANDOVERS = ['direct', 'branch'];
+export const PRESET_IDS = ['economy', 'balanced', 'thorough'];
+export const PRESETS = {
+  economy: {
+    routing: { shiftFrom: 55 },
+    run: { toolset: 'lean', review: 'risk', reviewRounds: 1, autoReport: false, maxTokensPerRun: 800_000 },
+  },
+  balanced: {
+    routing: { shiftFrom: 70 },
+    run: { toolset: 'auto', review: 'mission', reviewRounds: 2, autoReport: false, maxTokensPerRun: 1_500_000 },
+  },
+  thorough: {
+    routing: { shiftFrom: 85 },
+    run: { toolset: 'auto', review: 'both', reviewRounds: 3, autoReport: true, maxTokensPerRun: 3_000_000 },
+  },
+};
 /** The most agents that may work at the same time. The user picks the number; this only stops a slip of the finger from starting hundreds of processes. */
 export const MAX_AGENTS = 50;
 
@@ -151,9 +166,15 @@ export const DEFAULTS = {
     autoCommit: false,
     // A single run is stopped once it has processed this many tokens. 0 turns the guard off.
     maxTokensPerRun: 1_500_000,
+    // A whole mission is paused once its runs have processed this many tokens. 0 means unlimited.
+    maxTokensPerMission: 0,
+    // Minutes without progress before a running task is flagged as stalled. 0 turns the warning off.
+    stallMinutes: 10,
   },
   providers: {
-    claude: { enabled: true },
+    // autoSwitch: with several Claude accounts, work moves by itself to another one that has room
+    // once the one in use is full or has lost its sign-in. Off, the user is the only one who chooses.
+    claude: { enabled: true, autoSwitch: false },
     // bin: the agy to run, when not the one winget or the install script put on this machine.
     google: { enabled: true, bin: null },
     // bin: the codex to run, when not the one on PATH or the npm install.
@@ -170,7 +191,7 @@ export const DEFAULTS = {
     },
   },
   cli: { bin: null },
-  ui: { theme: 'dark', notify: true },
+  ui: { theme: 'dark', lang: 'en', notify: true },
 };
 
 const saved = readJson(paths.settings, {});
@@ -267,6 +288,33 @@ export function canSee(provider, model) {
   return !(provider === 'deepseek' && /v4-pro|reasoner/i.test(String(model)));
 }
 
+/** Return the settings patch for a named preset, or {} if unknown. */
+export function applyPreset(presetId) {
+  const preset = PRESETS[presetId];
+  if (!preset) return {};
+  return {
+    routing: { ...preset.routing },
+    run: { ...preset.run },
+  };
+}
+
+/** Detect which preset matches the core fields of settings, or 'custom'. */
+export function detectPreset(settings = current) {
+  const s = settings || {};
+  for (const id of PRESET_IDS) {
+    const p = PRESETS[id];
+    if (
+      s.run?.toolset === p.run.toolset &&
+      s.run?.review === p.run.review &&
+      s.run?.reviewRounds === p.run.reviewRounds &&
+      s.routing?.shiftFrom === p.routing.shiftFrom
+    ) {
+      return id;
+    }
+  }
+  return 'custom';
+}
+
 export function updateSettings(patch) {
   const next = deepMerge(current, sanitize(patch));
   current = next;
@@ -278,7 +326,8 @@ export function updateSettings(patch) {
 /** Keep only what the settings screen may change, with values clamped to something the engine can run. */
 function sanitize(patch) {
   const out = {};
-  const p = patch || {};
+  const raw = patch || {};
+  const p = PRESET_IDS.includes(raw.preset) ? deepMerge(applyPreset(raw.preset), raw) : raw;
   if (p.routing) {
     out.routing = {};
     if (ROUTING_MODES.includes(p.routing.mode)) out.routing.mode = p.routing.mode;
@@ -335,6 +384,8 @@ function sanitize(patch) {
     if (typeof p.run.autoCommit === 'boolean') out.run.autoCommit = p.run.autoCommit;
     if (p.run.reviewRounds !== undefined) out.run.reviewRounds = clamp(p.run.reviewRounds, 1, 5);
     if (p.run.maxTokensPerRun !== undefined) out.run.maxTokensPerRun = p.run.maxTokensPerRun ? clamp(p.run.maxTokensPerRun, 50_000, 50_000_000) : 0;
+    if (p.run.maxTokensPerMission !== undefined) out.run.maxTokensPerMission = p.run.maxTokensPerMission ? clamp(p.run.maxTokensPerMission, 100_000, 200_000_000) : 0;
+    if (p.run.stallMinutes !== undefined) out.run.stallMinutes = clamp(p.run.stallMinutes, 0, 120);
   }
   if (p.providers) {
     out.providers = {};
@@ -342,6 +393,7 @@ function sanitize(patch) {
       const c = p.providers.claude;
       out.providers.claude = {};
       if (typeof c.enabled === 'boolean') out.providers.claude.enabled = c.enabled;
+      if (typeof c.autoSwitch === 'boolean') out.providers.claude.autoSwitch = c.autoSwitch;
     }
     if (p.providers.deepseek) {
       const d = p.providers.deepseek;
@@ -367,6 +419,7 @@ function sanitize(patch) {
   if (p.ui) {
     out.ui = {};
     if (['dark', 'light'].includes(p.ui.theme)) out.ui.theme = p.ui.theme;
+    if (['en', 'vi'].includes(p.ui.lang)) out.ui.lang = p.ui.lang;
     if (typeof p.ui.notify === 'boolean') out.ui.notify = p.ui.notify;
   }
   return out;

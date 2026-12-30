@@ -28,8 +28,10 @@ const { setInterval } = globalThis;
 globalThis.setInterval = (...args) => setInterval(...args).unref();
 
 const store = await import('../public/js/store.js');
+const { lang, setLang } = await import('../public/js/i18n.js');
 const { page } = await import('../public/js/canvas.js');
-const { esc, html } = await import('../public/js/dom.js');
+const { esc, html, keepStanding, same } = await import('../public/js/dom.js');
+const { crowded, findOf, laneOf, lanesOf, matching } = await import('../public/js/lanes.js');
 const { standing } = await import('../public/js/place.js');
 const { flow, litNodes } = await import('../public/js/flow.js');
 const { dashboard } = await import('../public/js/views/dashboard.js');
@@ -121,7 +123,7 @@ test('a project nothing was asked in yet, and a line of work without a mission',
   has(draw(`#/w/${project.id}`), /data-action="use-example"/, 'an empty project');
   const thread = await ctx.api('POST', '/api/threads', { workspaceId: project.id, title: 'Luồng đầu' });
   drawAll(await ctx.snapshot());
-  has(draw(`#/w/${project.id}/t/${thread.id}`), /Giao nhiệm vụ đầu tiên/, 'an empty line');
+  has(draw(`#/w/${project.id}/t/${thread.id}`), /Assign first mission/, 'an empty line');
 });
 
 test('the first mission while its plan is still being written', async () => {
@@ -157,7 +159,7 @@ test('while the folder of a mission is set up nobody is asked to start it', asyn
     drawAll(board({ status, starting: Date.now() }));
     for (const hash of [at, `#/w/${project.id}`, '#/']) {
       const drawn = draw(hash);
-      has(drawn, /Đang chuẩn bị thư mục làm việc/, `${status} ${hash}`);
+      has(drawn, /Preparing workspace/, `${status} ${hash}`);
       assert.doesNotMatch(drawn, /data-action="start-mission"/, `${status} ${hash}`);
     }
     assert.equal(store.attention().length, 0);
@@ -167,13 +169,13 @@ test('while the folder of a mission is set up nobody is asked to start it', asyn
   }
   drawAll(board({ status: 'planned', starting: null }));
   assert.deepEqual(store.attention().map((a) => a.kind), ['start']);
-  has(draw('#/'), /Đội đang rảnh/, 'nothing goes on');
+  has(draw('#/'), /Team is idle/, 'nothing goes on');
 
   // No agent is at work while the project's own checks run or a folder is cleared, but the team is not idle.
-  for (const [patch, step] of [[{ status: 'verifying' }, /Đang chạy lệnh kiểm tra của dự án/], [{ status: 'review', redoing: Date.now() }, /Đang dọn thư mục để làm lại/], [{ status: 'planned', starting: Date.now() }, /Đang chuẩn bị thư mục làm việc/]]) {
+  for (const [patch, step] of [[{ status: 'verifying' }, /Running project verification checks/], [{ status: 'review', redoing: Date.now() }, /Cleaning up folder to redo/], [{ status: 'planned', starting: Date.now() }, /Preparing workspace folder/]]) {
     drawAll(board(patch));
     has(draw('#/'), step, 'the overview');
-    assert.doesNotMatch(draw('#/'), /đang rảnh/i);
+    assert.doesNotMatch(draw('#/'), /team is idle/i);
   }
   await ctx.api('POST', `/api/missions/${id}/discard`);
 });
@@ -277,14 +279,14 @@ test('work given before anybody is connected says so, leads to where one connect
 
   drawAll(snap);
   assert.deepEqual(store.attention().map((a) => [a.kind, a.on.provider]), [['limit', null], ['limit', null]]);
-  const waits = /[Cc]hờ (?:Claude|Google|ChatGPT|DeepSeek)/;
+  const waits = /[Ww]aiting for (?:Claude|Google|ChatGPT|DeepSeek)/;
   const connect = /<a class="btn[^"]*" href="#\/settings\/connect"/;
   for (const [name, width] of Object.entries(WINDOWS)) {
     page.w = width;
     for (const m of [one, team]) {
       const drawn = draw(store.missionHash(missionIn(snap, m.id)));
       has(drawn, connect, `${name}: ${m.goal}`);
-      has(drawn, /Nối ít nhất một bên thì việc tự chạy/, `${name}: ${m.goal}`);
+      has(drawn, /Connect at least one provider to start automatically/, `${name}: ${m.goal}`);
     }
     has(draw('#/').slice(draw('#/').indexOf('data-key="asks"')), connect, `${name}: on the overview`);
     for (const hash of ['#/', `#/w/${project.id}`, store.missionHash(missionIn(snap, one.id)), store.missionHash(missionIn(snap, team.id))]) assert.doesNotMatch(words(draw(hash)), waits, `${name} ${hash}`);
@@ -327,9 +329,9 @@ test('the leader waits for a yes: it can be given wherever the mission is shown'
     const flow = draw(at);
     has(part(flow, 'gate-acts'), yes, `${name}: on its node`);
     has(part(flow, 'gate-acts'), no, `${name}: on its node`);
-    has(flow, new RegExp(`Trưởng nhóm xin chạy: ${plain(esc(COMMAND))}`), `${name}: in words`);
+    has(flow, new RegExp(`Leader requests to run: ${plain(esc(COMMAND))}`), `${name}: in words`);
     has(draw(at, { view: 'board' }), yes, `${name}: in the head of the page`);
-    has(draw(at, { planRunId: run.id }), new RegExp(`Trưởng nhóm xin phép chạy lệnh[\\s\\S]*${plain(esc(COMMAND))}[\\s\\S]*data-remember="1"`), `${name}: in the panel`);
+    has(draw(at, { planRunId: run.id }), new RegExp(`Leader requests permission to run a command[\\s\\S]*${plain(esc(COMMAND))}[\\s\\S]*data-remember="1"`), `${name}: in the panel`);
     for (const hash of [`#/w/${project.id}`, `#/w/${project.id}/t/${mission.threadId}`]) {
       // The command cannot be read there, so the button leads to it.
       has(draw(hash), see, `${name}: ${hash} as a workflow`);
@@ -360,12 +362,163 @@ test('what became of a finished mission waits for nobody, and a task whose run t
   // On the project and on its line.
   const signs = () => [...draw(`#/w/${project.id}`).matchAll(/class="lv-sign tone-warn" title="([^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual(signs(), []);
-  has(draw(`#/w/${project.id}/m/${mission.id}`, { view: 'board' }), /Đã xong/, 'a task without its run');
+  has(draw(`#/w/${project.id}/m/${mission.id}`, { view: 'board' }), /Done/, 'a task without its run');
   assert.doesNotMatch(draw(`#/w/${project.id}/m/${mission.id}`, { view: 'board' }), /0 token/);
   // The same while the mission is still open: there it is the user's turn.
   state.missions.set(mission.id, { ...mission, status: 'attention' });
-  assert.deepEqual(signs(), ['1 việc cần bạn', '1 việc cần bạn']);
+  assert.deepEqual(signs(), ['1 items need you', '1 items need you']);
   for (const [kind, ids] of Object.entries({ workspaces: [project.id], threads: [line.id], missions: [mission.id], tasks: ['t_done', 't_stuck'] })) for (const id of ids) state[kind].delete(id);
+});
+
+/** A line of work as it is after some weeks: 90 missions in all states there are. Put on the board, and taken off it by `gone`. */
+async function crowd() {
+  // Settings and providers as the server has them; the work is made up here.
+  if (!state.settings) store.take(await ctx.api('GET', '/api/snapshot'));
+  const now = Date.now();
+  const at = (minutes) => new Date(now - minutes * 60_000).toISOString();
+  const project = { id: 'ws_big', name: 'Việc lớn', path: 'C:/lon', settings: {}, createdAt: at(9e4) };
+  const line = { id: 'th_big', workspaceId: project.id, title: 'Đợt 0', createdAt: at(9e4) };
+  const put = { missions: [], tasks: [], runs: [] };
+  const add = (n, status, tasks, more = {}) => {
+    for (let i = 0; i < n; i += 1) {
+      const k = put.missions.length;
+      const id = `m_big${k}`;
+      put.missions.push({ id, workspaceId: project.id, threadId: line.id, title: `Phần ${k}: ${k % 9 ? 'đơn' : 'Giỏ hàng'}`, goal: 'Làm', status, createdAt: at(9000 - k), updatedAt: at(100 + k), ...(['done', 'discarded'].includes(status) ? { endedAt: at(100 + k) } : {}), ...more });
+      tasks.forEach((state, order) => {
+        const task = { id: `t_big${k}_${order}`, missionId: id, workspaceId: project.id, title: `Mẫu tin ${k}`, brief: '', status: state, order, deps: [], files: [], runIds: [], createdAt: at(9000 - k), updatedAt: at(100 + k), route: { provider: 'claude', model: 'claude-opus-5-6' } };
+        if (state === 'running') {
+          put.runs.push({ id: `r_big${k}`, kind: 'task', taskId: task.id, missionId: id, workspaceId: project.id, provider: 'claude', model: 'claude-opus-5-6', status: 'running', startedAt: at(12), activity: 'Chạy: npm test' });
+          Object.assign(task, { runIds: [`r_big${k}`], lastRunId: `r_big${k}` });
+        }
+        if (state === 'blocked') task.needs = { type: 'blocked', text: 'Thiếu khoá' };
+        put.tasks.push(task);
+      });
+    }
+  };
+  const tree = { branch: 'wb/x', baseBranch: 'main' };
+  const checks = (r) => ({ worktree: tree, checks: { ok: false, results: [{ command: 'npm run check', ok: false, code: 1, output: 'x', ...r }] } });
+  add(70, 'done', ['done']);
+  add(2, 'done', ['done', 'done', 'skipped']);
+  add(1, 'discarded', ['skipped']);
+  add(3, 'review', ['done'], { worktree: tree });
+  add(2, 'review', ['done'], checks({ timedOut: true, ms: 15 * 60_000 + 40 }));
+  add(1, 'review', ['done'], checks({}));
+  add(1, 'attention', ['blocked', 'done']);
+  add(4, 'running', ['running']);
+  add(1, 'running', ['done']); // its last task has just ended, and the server puts the result together
+  add(3, 'running', ['todo']);
+  add(2, 'paused', ['done', 'todo']);
+  const lists = { workspaces: [project], threads: [line], ...put };
+  for (const [kind, items] of Object.entries(lists)) for (const item of items) state[kind].set(item.id, item);
+  return { project, line, ...put, gone: () => { for (const [kind, items] of Object.entries(lists)) for (const item of items) state[kind].delete(item.id); } };
+}
+
+test('a line with very many missions stands in four lanes, and none of them gets lost', async () => {
+  const { project, line, missions, gone } = await crowd();
+  const [flowAt, homeAt] = [`#/w/${project.id}/t/${line.id}`, `#/w/${project.id}`];
+  const lanes = Object.fromEntries(lanesOf(missions).map((l) => [l.id, l.missions]));
+  assert.deepEqual(Object.entries(lanes).map(([id, list]) => [id, list.length]), [['need', 7], ['run', 5], ['held', 5], ['ok', 73]]);
+  assert.ok(crowded(missions) && !crowded(missions.slice(0, 12)));
+  // The small signs on the project and on the line count as the lanes below them do.
+  assert.deepEqual([...draw(homeAt).matchAll(/class="lv-sign[^"]*" title="(\d+ [^"]+)"/g)].map((x) => x[1]), Array(2).fill(['7 missions need you', '5 missions running']).flat());
+  // What is stuck comes before what only waits to be merged, and what was stopped by hand comes last of what waits.
+  assert.deepEqual([lanes.need[0].status, lanes.held.at(-1).status], ['attention', 'paused']);
+  assert.equal(laneOf(missions.find((m) => m.status === 'running' && !lanes.held.includes(m))), 'run');
+
+  const heads = (text) => [...text.matchAll(/data-lane="(\w+)" title="View these (\d+) missions?/g)].map((m) => [m[1], Number(m[2])]);
+  const cards = (text) => (text.match(/<div class="mc /g) || []).length;
+  const more = (text) => [...text.matchAll(/class="lane-more"[^>]*>(\d+) (?:older|more) missions?/g)].reduce((n, m) => n + Number(m[1]), 0);
+  const sound = (text, where) => assert.doesNotMatch(words(text), /undefined|\bNaN\b|\[object |\bnull\b/, where);
+  for (const [name, width] of Object.entries(WINDOWS)) {
+    page.w = width;
+    for (const at of [flowAt, homeAt]) {
+      const text = draw(at, { flowAll: false });
+      sound(text, `${name} ${at}`);
+      assert.deepEqual(heads(text), [['need', 7], ['run', 5], ['held', 5], ['ok', 73]], `${name} ${at}`);
+      assert.equal(cards(text) + more(text), 90, `${name} ${at}: every mission is on it or counted`);
+      assert.ok(cards(text) < 60, `${name} ${at}: ${cards(text)} cards`);
+    }
+    has(draw(flowAt), /Wrapping up result/, `${name}: a mission whose last task has just ended`);
+  }
+  page.w = WINDOWS.wide;
+  assert.equal(cards(draw(flowAt, { flowAll: true })), 90);
+
+  // As a list: the last finished ones only, the rest at a press; one lane by itself.
+  const rows = (chosen) => (draw(flowAt, { flowAll: false, threadTab: 'list', ...chosen }).match(/data-key="lane-m_big/g) || []).length;
+  assert.equal(rows({}), 17 + 20);
+  has(draw(flowAt, { threadTab: 'list' }), /Show 50 more of 53 remaining/, 'the list');
+  assert.deepEqual(['need', 'run', 'held', 'ok'].map((lane) => rows({ lane })), [7, 5, 5, 50]);
+  ui.lane = '';
+
+  // By some letters of a name, with or without the marks on them.
+  ui.find = { at: line.id, text: 'gio hang' };
+  assert.equal(matching(missions, findOf(line.id)).length, 10);
+  assert.equal(cards(draw(flowAt)), 10);
+  assert.equal(rows({}), 10);
+  ui.find = { at: line.id, text: '«gì đó»' };
+  has(draw(flowAt), /No missions match/, 'nothing found');
+  has(draw(flowAt, { threadTab: 'list' }), /No missions match/, 'nothing found in the list');
+  // What is looked for on one line is not looked for on another.
+  assert.equal(findOf('th_other'), '');
+  ui.find = { at: '', text: '' };
+  gone();
+});
+
+test('a check that only took too long is not told as something that went wrong', async () => {
+  const { project, line, missions, gone } = await crowd();
+  const [slow, bad] = [true, undefined].map((late) => missions.find((m) => m.checks && m.checks.results[0].timedOut === late));
+  const kinds = new Map(store.attention().map((a) => [a.mission.id, a.kind]));
+  assert.deepEqual([kinds.get(slow.id), kinds.get(bad.id)], ['slow', 'failed']);
+  const notice = (m) => /<div class="notice t-(\w+)" data-key="checks">[\s\S]*?<div class="acts">([\s\S]*?)<\/div>/.exec(draw(`#/w/${project.id}/m/${m.id}`));
+  const steps = (m) => [notice(m)[1], [...notice(m)[2].matchAll(/data-action="([\w-]+)"/g)].map((x) => x[1])];
+  assert.match(draw(`#/w/${project.id}/m/${slow.id}`), /Check command timed out after 15m[^<]*<code>npm run check/);
+  assert.deepEqual(steps(slow), ['warn', ['verify-mission', 'fix-checks']]);
+  assert.deepEqual(steps(bad), ['bad', ['fix-checks', 'verify-mission']]);
+  const text = words(draw(`#/w/${project.id}/t/${line.id}`));
+  assert.deepEqual([/Check timed out/.test(text), /Checks failed/.test(text)], [true, true]);
+  // At work on it again, the team has no use for what the commands said before.
+  state.missions.set(bad.id, { ...bad, status: 'running' });
+  assert.equal(notice(bad), null);
+  // The commands run for one mission at a time: the next one says that it waits for its turn.
+  const drawn = () => /Wrapping up result|Waiting for review slot/.exec(words(draw(`#/w/${project.id}/t/${line.id}`)))[0];
+  assert.equal(drawn(), 'Wrapping up result');
+  state.workspaces.set(project.id, { ...project, settings: { checks: ['npm run check'] } });
+  state.missions.set(bad.id, { ...bad, status: 'verifying', checks: { ...bad.checks, running: true } });
+  assert.equal(drawn(), 'Waiting for review slot');
+  gone();
+});
+
+test('UI defaults to English and switches cleanly to Vietnamese and back', async () => {
+  const snap = await ctx.snapshot();
+  assert.equal(lang(), 'en');
+  store.take(snap);
+  has(draw('#/settings/app', { settingsTab: 'app' }), /Language/, 'settings in English');
+  setLang('vi');
+  assert.equal(lang(), 'vi');
+  has(draw('#/settings/app', { settingsTab: 'app' }), /Ngôn ngữ/, 'settings in Vietnamese');
+  assert.ok(drawAll(snap) > 10);
+  setLang('en');
+  assert.equal(lang(), 'en');
+});
+
+test('a part of a page that says the same is not drawn again, and is drawn when it is gone from the page', () => {
+  const part = (time, name = 'Một') => String(same('part-1', html`<div class="n">${name} <time data-since="5">${time}</time></div>`));
+  const first = part('1p');
+  assert.match(first, /^<div data-key="part-1" data-same="(\d+)" class="n">Một <time data-since="5">1p<\/time><\/div>$/);
+  const n = /data-same="(\d+)"/.exec(first)[1];
+  // On the page now.
+  const el = { dataset: { key: 'part-1' }, isConnected: true, getAttribute: () => n };
+  const root = (hollow, all) => ({ querySelector: () => hollow, querySelectorAll: () => all });
+  assert.equal(keepStanding(root(null, [el])), true);
+  // The clock in it runs by itself: another time is no change.
+  assert.equal(part('2p'), `<div data-key="part-1" data-same="${n}" data-hollow></div>`);
+  assert.match(part('2p', 'Hai'), /class="n">Hai/);
+  // An empty one that found nothing to stand for: everything is drawn once more.
+  assert.equal(keepStanding(root({}, [])), false);
+  assert.match(part('2p', 'Hai'), /class="n">Hai/);
+  // And one that left the page is not remembered.
+  assert.equal(keepStanding(root(null, [])), true);
+  assert.match(part('2p', 'Hai'), /class="n">Hai/);
 });
 
 test('the picture on the overview fades what does not belong to the pointer, only when there is something that does', () => {

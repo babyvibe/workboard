@@ -1,6 +1,7 @@
 // The frame around every screen: the sidebar, the bar on top, what waits for the user, toasts.
-import { attr, cls, html, raw } from '../dom.js';
+import { attr, cls, html, raw, same } from '../dom.js';
 import { MODE, PROVIDERS, commandOf, fmtAgo } from '../format.js';
+import { isVi, lang, t } from '../i18n.js';
 import { glyph, icon } from '../icons.js';
 import { attention, isLive, liveRuns, missionHash, missionWait, missionsOfThread, runsOfMission, state, threadHash, threadsOf, ui, workspaces } from '../store.js';
 import { limitsBlock } from './accounts.js';
@@ -22,12 +23,14 @@ function attentionRow(item, { place = true } = {}) {
 
 function inbox() {
   const items = attention();
-  const list = () => html`<div class="pop-title">Cần bạn xử lý${items.length ? html` <span class="count">${items.length}</span>` : ''}</div>
-    ${items.length ? items.slice(0, 40).map((item) => attentionRow(item)) : html`<p class="empty">Không có gì đang chờ bạn.</p>`}`;
+  const list = () => html`<div class="pop-title">${t('Needs your attention', 'Cần bạn xử lý')}${items.length ? html` <span class="count">${items.length}</span>` : ''}</div>
+    ${items.length ? items.slice(0, 40).map((item) => attentionRow(item)) : html`<p class="empty">${t('Nothing waiting for you.', 'Không có gì đang chờ bạn.')}</p>`}`;
   return menu('inbox', html`${icon('bell')}${items.length ? html`<span class="bubble">${items.length > 99 ? '99+' : items.length}</span>` : ''}`, list, {
     kind: 'btn ghost icon-only top-btn',
     klass: 'inbox-pop',
-    title: items.length ? `${items.length} việc cần bạn xử lý` : 'Không có gì đang chờ bạn',
+    title: items.length
+      ? t(`${items.length} ${items.length === 1 ? 'item needs' : 'items need'} your attention`, `${items.length} việc cần bạn xử lý`)
+      : t('Nothing waiting for you', 'Không có gì đang chờ bạn'),
   });
 }
 
@@ -38,23 +41,23 @@ function modeMenu() {
   const sign = (id) => (PROVIDERS.includes(id) ? glyph(id) : icon(id === 'save' ? 'gauge' : 'route'));
   return menu(
     'mode',
-    html`${sign(mode)}<span class="top-word"><span class="muted">Giao việc:</span> ${MODE[mode].label}</span>${icon('down', 'top-word')}`,
-    () => html`<div class="pop-title">Ai làm việc gì</div>
+    html`${sign(mode)}<span class="top-word"><span class="muted">${t('Routing:', 'Giao việc:')}</span> ${MODE[mode].label}</span>${icon('down', 'top-word')}`,
+    () => html`<div class="pop-title">${t('Who handles what', 'Ai làm việc gì')}</div>
       ${Object.entries(MODE).map(
         ([id, m]) => html`<button type="button" class="${cls('opt', { on: id === mode })}" data-key="mode-${id}" data-action="set-mode" data-mode="${id}">${sign(id)}<span class="text"><span>${m.label}</span><small>${m.hint}</small></span>${id === mode ? icon('check', 'tick') : ''}</button>`,
       )}
-      <hr /><a class="opt" href="#/settings/routing">${icon('settings')}<span class="text"><span>Chỉnh thứ tự, số agent và model</span></span></a>`,
-    { kind: 'btn ghost top-btn', klass: 'mode-pop', title: `Cách giao việc: ${MODE[mode].label}` },
+      <hr /><a class="opt" href="#/settings/routing">${icon('settings')}<span class="text"><span>${t('Configure order, concurrency, and models', 'Chỉnh thứ tự, số agent và model')}</span></span></a>`,
+    { kind: 'btn ghost top-btn', klass: 'mode-pop', title: t(`Routing: ${MODE[mode].label}`, `Cách giao việc: ${MODE[mode].label}`) },
   );
 }
 
 /** Where this screen is: what lies above it as links, then itself. The last step up also serves as "back". */
 function trail() {
   const r = ui.route;
-  if (r.name === 'settings') return { up: '#/', steps: [], here: 'Cài đặt' };
-  if (r.name !== 'workspace') return { up: '', steps: [], here: 'Tổng quan' };
+  if (r.name === 'settings') return { up: '#/', steps: [], here: t('Settings', 'Cài đặt') };
+  if (r.name !== 'workspace') return { up: '', steps: [], here: t('Overview', 'Tổng quan') };
   const workspace = state.workspaces.get(r.workspaceId);
-  const home = [workspace?.name || 'Dự án', `#/w/${r.workspaceId}`];
+  const home = [workspace?.name || t('Project', 'Dự án'), `#/w/${r.workspaceId}`];
   const mission = r.missionId ? state.missions.get(r.missionId) : null;
   const thread = state.threads.get(r.threadId || mission?.threadId);
   if (mission) {
@@ -71,12 +74,12 @@ function crumbs() {
     ? menu(
         'line',
         html`<span class="clip">${here}</span>${icon('down')}`,
-        () => html`<div class="pop-title">Nhiệm vụ trong luồng</div>${line.slice(0, 30).map((m) => html`<a class="${cls('opt', { on: m.id === mission.id })}" data-key="ln-${m.id}" href="${missionHash(m)}">${missionMark(m)}<span class="text"><span>${m.title}</span></span>${m.id === mission.id ? icon('check', 'tick') : ''}</a>`)}`,
-        { kind: 'crumb here', klass: 'left line-pop', title: 'Các nhiệm vụ khác trong luồng này' },
+        () => html`<div class="pop-title">${t('Missions in thread', 'Nhiệm vụ trong luồng')}</div>${line.slice(0, 30).map((m) => html`<a class="${cls('opt', { on: m.id === mission.id })}" data-key="ln-${m.id}" href="${missionHash(m)}">${missionMark(m)}<span class="text"><span>${m.title}</span></span>${m.id === mission.id ? icon('check', 'tick') : ''}</a>`)}`,
+        { kind: 'crumb here', klass: 'left line-pop', title: t('Other missions in this thread', 'Các nhiệm vụ khác trong luồng này') },
       )
     : html`<span class="crumb here clip" title="${here}">${here}</span>`;
-  return html`${up ? html`<a class="btn ghost icon-only top-btn go-up" href="${up}" title="Quay lại" aria-label="Quay lại">${icon('back')}</a>` : ''}
-    <nav class="crumbs" aria-label="Vị trí">${steps.map(([label, href]) => html`<a class="crumb clip" href="${href}" title="${label}">${label}</a><span class="crumb-sep">/</span>`)}${last}</nav>`;
+  return html`${up ? html`<a class="btn ghost icon-only top-btn go-up" href="${up}" title="${t('Back', 'Quay lại')}" aria-label="${t('Back', 'Quay lại')}">${icon('back')}</a>` : ''}
+    <nav class="crumbs" aria-label="${t('Breadcrumb', 'Vị trí')}">${steps.map(([label, href]) => html`<a class="crumb clip" href="${href}" title="${label}">${label}</a><span class="crumb-sep">/</span>`)}${last}</nav>`;
 }
 
 // ---------------------------------------------------------------- sidebar
@@ -102,7 +105,7 @@ function sideLines(workspace) {
   const shown = lines.filter((t, i) => i < LINES || t.id === open);
   return html`<div class="side-lines">
     ${shown.map((thread) => html`<a class="${cls('side-line', { on: thread.id === open })}" data-key="st-${thread.id}" href="${threadHash(thread)}" title="${thread.title}">${lineSign(missionsOfThread(thread.id))}<span class="clip">${thread.title}</span></a>`)}
-    ${lines.length > shown.length ? html`<a class="side-line more" data-key="st-more" href="#/w/${workspace.id}"><span></span><span class="clip">Tất cả ${lines.length} luồng</span></a>` : ''}
+    ${lines.length > shown.length ? html`<a class="side-line more" data-key="st-more" href="#/w/${workspace.id}"><span></span><span class="clip">${t(`All ${lines.length} threads`, `Tất cả ${lines.length} luồng`)}</span></a>` : ''}
   </div>`;
 }
 
@@ -117,10 +120,10 @@ function sidebar() {
   const running = liveRuns();
   const all = workspaces();
   return html`<aside class="side" id="side"${attr('inert', ui.dialog)}>
-    <div class="side-top"><a class="brand" href="#/" title="Workboard">${icon('route', 'brand-sign')}<span>Workboard</span></a>${button('', 'toggle-side', { kind: 'ghost small side-fold', iconName: 'panel', title: ui.rail ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên' })}</div>
+    <div class="side-top"><a class="brand" href="#/" title="Workboard">${icon('route', 'brand-sign')}<span>Workboard</span></a>${button('', 'toggle-side', { kind: 'ghost small side-fold', iconName: 'panel', title: ui.rail ? t('Expand sidebar', 'Mở rộng thanh bên') : t('Collapse sidebar', 'Thu gọn thanh bên') })}</div>
     <div class="side-list">
-      <a class="${cls('side-item', { on: r.name === 'home' })}" href="#/" title="Tổng quan">${icon('home')}<span class="clip">Tổng quan</span></a>
-      <div class="side-title"><span>Dự án</span>${button('', 'add-workspace', { kind: 'ghost small', iconName: 'plus', title: 'Thêm dự án' })}</div>
+      <a class="${cls('side-item', { on: r.name === 'home' })}" href="#/" title="${t('Overview', 'Tổng quan')}">${icon('home')}<span class="clip">${t('Overview', 'Tổng quan')}</span></a>
+      <div class="side-title"><span>${t('Projects', 'Dự án')}</span>${button('', 'add-workspace', { kind: 'ghost small', iconName: 'plus', title: t('Add project', 'Thêm dự án') })}</div>
       ${all.map((w) => {
         const here = r.name === 'workspace' && r.workspaceId === w.id;
         const needs = waiting.filter((a) => a.mission.workspaceId === w.id).length;
@@ -128,19 +131,19 @@ function sidebar() {
         return html`<div class="side-project" data-key="sw-${w.id}">
           <a class="${cls('side-item', { on: here && !r.threadId && !r.missionId, within: here })}" href="#/w/${w.id}" title="${w.name}\n${w.path}">
             ${icon('folder')}<span class="initials">${initials(w.name)}</span><span class="clip">${w.name}</span>${needs
-              ? html`<span class="side-count tone-warn" title="${needs} việc cần bạn">${needs}</span>`
+              ? html`<span class="side-count tone-warn" title="${t(`${needs} ${needs === 1 ? 'item needs' : 'items need'} you`, `${needs} việc cần bạn`)}">${needs}</span>`
               : busy
-                ? html`<span class="side-count" title="${busy} agent đang chạy">${icon('spinner', 's')}${busy}</span>`
+                ? html`<span class="side-count" title="${t(`${busy} ${busy === 1 ? 'agent' : 'agents'} running`, `${busy} agent đang chạy`)}">${icon('spinner', 's')}${busy}</span>`
                 : ''}
           </a>
           ${here ? sideLines(w) : ''}
         </div>`;
       })}
-      ${all.length ? '' : html`<button type="button" class="side-item" data-action="add-workspace">${icon('plus')}<span class="clip">Thêm dự án đầu tiên</span></button>`}
+      ${all.length ? '' : html`<button type="button" class="side-item" data-action="add-workspace">${icon('plus')}<span class="clip">${t('Add your first project', 'Thêm dự án đầu tiên')}</span></button>`}
     </div>
     <div class="side-foot">
       ${r.name === 'home' ? '' : limitsBlock()}
-      <a class="${cls('side-item', { on: r.name === 'settings' })}" href="#/settings" title="Cài đặt">${icon('settings')}<span class="clip">Cài đặt</span></a>
+      <a class="${cls('side-item', { on: r.name === 'settings' })}" href="#/settings" title="${t('Settings', 'Cài đặt')}">${icon('settings')}<span class="clip">${t('Settings', 'Cài đặt')}</span></a>
     </div>
   </aside>`;
 }
@@ -150,24 +153,26 @@ function sidebar() {
 const TOAST = { ok: 'check', warn: 'alert', bad: 'alert', info: 'info' };
 /** Good news goes by itself; what went wrong stays until it is closed. */
 const toasts = () => html`<div class="toasts" aria-live="polite">
-  ${state.toasts.map((t) => html`<div class="toast t-${t.tone}" data-key="toast-${t.id}" data-leave="200"${t.stay ? raw(' role="alert"') : ''}>${icon(TOAST[t.tone] || 'info', 'l')}<p>${t.text}</p>${t.stay ? button('', 'close-toast', { kind: 'ghost small', iconName: 'x', title: 'Đóng', data: { toast: t.id } }) : ''}</div>`)}
+  ${state.toasts.map((toast) => html`<div class="toast t-${toast.tone}" data-key="toast-${toast.id}" data-leave="200"${toast.stay ? raw(' role="alert"') : ''}>${icon(TOAST[toast.tone] || 'info', 'l')}<p>${toast.text}</p>${toast.stay ? button('', 'close-toast', { kind: 'ghost small', iconName: 'x', title: t('Close', 'Đóng'), data: { toast: toast.id } }) : ''}</div>`)}
 </div>`;
 
 export function shell(content, overlays = '') {
   const theme = state.settings?.ui?.theme || 'dark';
+  const langTitle = t('Switch to Vietnamese', 'Chuyển sang tiếng Anh');
   return html`<div class="${cls('frame', { rail: ui.rail, 'side-open': ui.sideOpen, full: ui.full })}">
     <div class="side-shade" data-action="toggle-side"></div>
-    ${sidebar()}
+    ${same('side', sidebar())}
     <div class="body">
-      <header class="top"${attr('inert', ui.dialog)}>
-        ${button('', 'toggle-side', { kind: 'ghost top-btn side-open-btn', iconName: 'menu', title: 'Mở thanh bên' })}
+      ${same('top', html`<header class="top"${attr('inert', ui.dialog)}>
+        ${button('', 'toggle-side', { kind: 'ghost top-btn side-open-btn', iconName: 'menu', title: t('Open sidebar', 'Mở thanh bên') })}
         ${crumbs()}
         <div class="top-right">
           ${modeMenu()}${inbox()}
-          ${button('', 'toggle-theme', { kind: 'ghost top-btn theme-btn', iconName: theme === 'dark' ? 'sun' : 'moon', title: theme === 'dark' ? 'Đổi sang nền sáng' : 'Đổi sang nền tối' })}
+          <button type="button" class="btn ghost top-btn lang-btn" data-action="toggle-lang" title="${langTitle}" aria-label="${langTitle}"><span>${isVi() ? 'VI' : 'EN'}</span></button>
+          ${button('', 'toggle-theme', { kind: 'ghost top-btn theme-btn', iconName: theme === 'dark' ? 'sun' : 'moon', title: theme === 'dark' ? t('Switch to light theme', 'Đổi sang nền sáng') : t('Switch to dark theme', 'Đổi sang nền tối') })}
         </div>
-      </header>
-      ${!state.connected && state.ready && ui.route.name !== 'home' ? html`<div class="lost" data-key="lost">${notice({ tone: 'bad', flat: true, title: 'Mất kết nối với Workboard', text: 'Số liệu trên trang là của lúc trước. Trang tự nối lại khi máy chủ chạy.' })}</div>` : ''}
+      </header>`)}
+      ${!state.connected && state.ready && ui.route.name !== 'home' ? html`<div class="lost" data-key="lost">${notice({ tone: 'bad', flat: true, title: t('Lost connection to Workboard', 'Mất kết nối với Workboard'), text: t('Data shown is from earlier. This page will reconnect automatically when the server is back.', 'Số liệu trên trang là của lúc trước. Trang tự nối lại khi máy chủ chạy.') })}</div>` : ''}
       <main class="main" id="main"${attr('inert', ui.dialog)}>${content}</main>
       ${toasts()}
     </div>

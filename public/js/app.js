@@ -1,11 +1,12 @@
 // Entry point: draws the current screen and turns clicks into server actions.
-import { fitAll, lookAtNext, scene, setDeps, settle, wire, zoomBy, zoomTo } from './canvas.js';
-import { html, morph, still } from './dom.js';
-import { PROVIDER, fmtWhen, joinAssign } from './format.js';
+import { fitAll, lookAtNext, refit, scene, setDeps, settle, wire, zoomBy, zoomTo } from './canvas.js';
+import { html, keepStanding, morph, resetStanding, still } from './dom.js';
+import { PROVIDER, fmtDuration, fmtWhen, joinAssign } from './format.js';
 import { pointAt } from './flow.js';
+import { isVi, lang, setLang, t } from './i18n.js';
 import { standing } from './place.js';
 import { provider } from './providers.js';
-import { act, api, askedFor, attention, closeToast, connect, currentMission, go, invalidate, isLive, keep, liveRuns, missionHash, missionWait, onRender, parseHash, redoChoices, state, threadHash, toast, ui, watchRun, whenDrawn } from './store.js';
+import { act, api, askedFor, attention, closeToast, connect, currentMission, drawing, go, invalidate, keep, liveRuns, minutesOf, missionHash, missionWait, onRender, overtime, parseHash, redoChoices, state, threadHash, toast, ui, watchRun, whenDrawn } from './store.js';
 import { refreshTip } from './tip.js';
 import { accountFull } from './views/accounts.js';
 import { hasDiff } from './views/acts.js';
@@ -36,14 +37,16 @@ function part(draw, otherwise) {
     return otherwise(error);
   }
 }
-const broken = (error) => html`<div class="page narrow" data-key="broken"><div class="empty tall"><h1>Trang này chưa vẽ được</h1><p>Đội vẫn chạy bình thường, chỉ phần hiển thị bị lỗi. Tải lại trang thường là hết.</p><p><code>${error?.message || error}</code></p><div class="acts"><button type="button" class="btn primary" data-action="reload-page">Tải lại trang</button>${ui.route.name === 'home' ? '' : html`<a class="btn" href="#/">Về Tổng quan</a>`}</div></div></div>`;
+const broken = (error) => html`<div class="page narrow" data-key="broken"><div class="empty tall"><h1>${t('This page could not be rendered', 'Trang này chưa vẽ được')}</h1><p>${t('The team is still running normally — only the view hit an error. Reloading usually fixes it.', 'Đội vẫn chạy bình thường, chỉ phần hiển thị bị lỗi. Tải lại trang thường là hết.')}</p><p><code>${error?.message || error}</code></p><div class="acts"><button type="button" class="btn primary" data-action="reload-page">${t('Reload page', 'Tải lại trang')}</button>${ui.route.name === 'home' ? '' : html`<a class="btn" href="#/">${t('Back to Overview', 'Về Tổng quan')}</a>`}</div></div></div>`;
 
 const PAGES = { settings: settingsPage, workspace: workspacePage };
-function render() {
+function render(again = false) {
   if (!state.ready) {
-    morph(root, html`<div class="boot">Đang nối với Workboard…</div>`);
+    morph(root, html`<div class="boot">${t('Connecting to Workboard…', 'Đang nối với Workboard…')}</div>`);
     return;
   }
+  const wantLang = state.settings?.ui?.lang;
+  if (wantLang && setLang(wantLang)) resetStanding();
   const scroller = document.getElementById('drawer-body');
   const nearBottom = scroller ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80 : true;
   const lastRun = document.getElementById('log')?.dataset.run || null;
@@ -61,8 +64,10 @@ function render() {
   if (!scene.shown) ui.full = false;
   const over = part(dialogs, () => '');
   morph(root, part(() => shell(html`<div class="content" id="content">${page}</div>${side}`, over), (error) => html`<div class="boot">${broken(error)}</div>`));
+  if (!keepStanding(root) && !again) return render(true);
 
   afterRender(nearBottom, lastRun);
+  return undefined;
 }
 
 /** A dialog takes the focus when it opens and gives it back when it closes. */
@@ -189,9 +194,9 @@ const readAgain = (id) =>
   act(`${id}-refresh`, async () => {
     state.providers = await api('POST', `/api/providers/${id}/check`);
     const found = provider(id).state;
-    if (found === 'missing') toast(`Vẫn chưa thấy ${PROGRAM[id]} trên máy này.`, 'warn');
-    else if (found === 'out') toast(`Đã có ${PROGRAM[id]}, còn bước đăng nhập.`, 'warn');
-    else toast(`Đã đọc lại ${id === 'claude' ? 'tài khoản' : 'các tài khoản'} ${PROVIDER[id]}.`, 'ok');
+    if (found === 'missing') toast(t(`${PROGRAM[id]} was still not found on this machine.`, `Vẫn chưa thấy ${PROGRAM[id]} trên máy này.`), 'warn');
+    else if (found === 'out') toast(t(`${PROGRAM[id]} is installed — sign-in still needed.`, `Đã có ${PROGRAM[id]}, còn bước đăng nhập.`), 'warn');
+    else toast(t(`Refreshed ${PROVIDER[id]} ${id === 'claude' ? 'account' : 'accounts'}.`, `Đã đọc lại ${id === 'claude' ? 'tài khoản' : 'các tài khoản'} ${PROVIDER[id]}.`), 'ok');
   });
 
 async function checkModel(provider, model) {
@@ -269,18 +274,18 @@ async function addFiles(box, files) {
   ui.attach.set(box, list);
   for (const file of [...files].slice(0, 12 - list.length)) {
     if (file.size > MAX_ATTACH) {
-      toast(`${file.name} lớn hơn 20 MB nên không đính kèm được.`, 'warn');
+      toast(t(`${file.name} is larger than 20 MB and cannot be attached.`, `${file.name} lớn hơn 20 MB nên không đính kèm được.`), 'warn');
       continue;
     }
     // A pasted screenshot has no useful name of its own.
-    const name = file.name && file.name !== 'image.png' ? file.name : `anh-chup-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.png`;
+    const name = file.name && file.name !== 'image.png' ? file.name : `${t('screenshot', 'anh-chup')}-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.png`;
     const entry = { id: null, name, size: file.size, image: file.type.startsWith('image/'), loading: true };
     list.push(entry);
     invalidate();
     try {
       const res = await fetch(`/api/attachments?name=${encodeURIComponent(name)}`, { method: 'POST', body: file });
       const saved = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(saved.error || 'Không tải được tệp lên.');
+      if (!res.ok) throw new Error(saved.error || t('Could not upload file.', 'Không tải được tệp lên.'));
       Object.assign(entry, saved, { loading: false });
     } catch (error) {
       list.splice(list.indexOf(entry), 1);
@@ -293,7 +298,7 @@ async function addFiles(box, files) {
 /** The ids of a box's uploaded files. Throws while one is still on its way, so nothing is sent without it. */
 function attachedIds(box) {
   const list = ui.attach.get(box) || [];
-  if (list.some((f) => f.loading)) throw new Error('Tệp đính kèm đang tải lên. Đợi một chút rồi gửi lại.');
+  if (list.some((f) => f.loading)) throw new Error(t('Attachments are still uploading. Wait a moment and send again.', 'Tệp đính kèm đang tải lên. Đợi một chút rồi gửi lại.'));
   return list.map((f) => f.id);
 }
 
@@ -334,14 +339,14 @@ function fillBox(box, text) {
 
 function setAgents(n) {
   if (!(Number.isInteger(n) && n >= 1 && n <= mostAgents())) {
-    toast(`Hãy chọn một số từ 1 đến ${mostAgents()}.`, 'warn');
+    toast(t(`Choose a number from 1 to ${mostAgents()}.`, `Hãy chọn một số từ 1 đến ${mostAgents()}.`), 'warn');
     return undefined;
   }
   return act('agents', async () => {
     await patchSettings({ run: { maxConcurrent: n } });
     ui.agents = null;
     for (const input of document.querySelectorAll('.agents input')) input.value = agentsNow();
-    toast(`Từ giờ tối đa ${agentsNow()} agent chạy cùng lúc.`, 'ok');
+    toast(t(`Up to ${agentsNow()} agents will now run concurrently.`, `Từ giờ tối đa ${agentsNow()} agent chạy cùng lúc.`), 'ok');
   });
 }
 
@@ -396,9 +401,9 @@ function place(pop) {
 }
 
 function prToast(pr) {
-  if (pr?.created) toast('Đã đẩy nhánh và mở pull request. Bấm thẻ Pull request để xem.', 'ok');
-  else if (pr?.url) toast('Đã đẩy nhánh lên origin. Bấm thẻ "Mở pull request" để tạo pull request trên trang của repo.', 'ok');
-  else toast('Đã đẩy nhánh lên origin.', 'ok');
+  if (pr?.created) toast(t('Branch pushed and pull request opened. Click the Pull request badge to view.', 'Đã đẩy nhánh và mở pull request. Bấm thẻ Pull request để xem.'), 'ok');
+  else if (pr?.url) toast(t('Branch pushed to origin. Click "Open pull request" to create it on your repo host.', 'Đã đẩy nhánh lên origin. Bấm thẻ "Mở pull request" để tạo pull request trên trang của repo.'), 'ok');
+  else toast(t('Branch pushed to origin.', 'Đã đẩy nhánh lên origin.'), 'ok');
 }
 const missionOf = (el) => state.missions.get(el.dataset.mission);
 
@@ -424,6 +429,14 @@ function reveal(pop) {
       if (Math.abs(page.scrollTop - to) > 1) page.scrollTo({ top: to, behavior });
     }
   };
+}
+
+function switchLang(next) {
+  const value = next === 'vi' ? 'vi' : 'en';
+  if (setLang(value)) resetStanding();
+  if (state.settings?.ui) state.settings.ui.lang = value;
+  render();
+  api('PATCH', '/api/settings', { ui: { lang: value } }).catch(() => {});
 }
 
 // ---------------------------------------------------------------- actions
@@ -462,11 +475,13 @@ const actions = {
   },
   'set-theme': (el) => act('settings', () => patchSettings({ ui: { theme: el.dataset.value } })),
   'toggle-theme': () => act('settings', () => patchSettings({ ui: { theme: state.settings.ui.theme === 'dark' ? 'light' : 'dark' } })),
+  'toggle-lang': () => switchLang(isVi() ? 'en' : 'vi'),
+  'set-lang': (el) => switchLang(el.dataset.lang || el.dataset.value),
   'check-providers': () =>
     act('check-providers', async () => {
       state.providers = await api('POST', '/api/providers/check');
       const { gitLack } = state.providers;
-      toast(gitLack ? `${gitLack}, đội chưa nhận việc được.` : 'Đã kiểm tra kết nối.', gitLack ? 'warn' : 'ok');
+      toast(gitLack ? t(`${gitLack} — the team cannot take work yet.`, `${gitLack}, đội chưa nhận việc được.`) : t('Connections checked.', 'Đã kiểm tra kết nối.'), gitLack ? 'warn' : 'ok');
     }),
 
   // A rail or in full in a wide window; in a narrow one it slides in over the page.
@@ -481,7 +496,7 @@ const actions = {
   'measure-claude': () =>
     act('measure-claude', async () => {
       state.providers = await api('POST', '/api/providers/claude/measure');
-      toast('Đã đo lại hạn mức Claude.', 'ok');
+      toast(t('Claude quota refreshed.', 'Đã đo lại hạn mức Claude.'), 'ok');
     }),
 
   // workspaces
@@ -519,12 +534,12 @@ const actions = {
   'open-session-terminal': (el) =>
     act('open-terminal', async () => {
       await api('POST', `/api/workspaces/${el.dataset.workspace}/sessions/${el.dataset.session}/open`);
-      toast('Đã mở phiên trong một cửa sổ terminal.', 'ok');
+      toast(t('Session opened in a terminal window.', 'Đã mở phiên trong một cửa sổ terminal.'), 'ok');
     }),
   'submit-continue-session': (form) =>
     act('continue-session', async () => {
       const text = form.elements.text.value.trim();
-      if (!text) throw new Error('Hãy viết việc cần làm tiếp.');
+      if (!text) throw new Error(t('Please enter what to do next.', 'Hãy viết việc cần làm tiếp.'));
       const mission = await api('POST', `/api/workspaces/${form.dataset.workspace}/sessions/${form.dataset.session}/continue`, {
         text,
         assign: pairValue(form) || undefined,
@@ -555,7 +570,7 @@ const actions = {
       const memory = String(data.get('memory') || '').trim();
       if (memory !== (thread?.memory || '')) patch.memory = memory;
       await api('PATCH', `/api/threads/${form.dataset.thread}`, patch);
-      toast('Đã lưu luồng việc.', 'ok');
+      toast(t('Workstream saved.', 'Đã lưu luồng việc.'), 'ok');
     }),
   'thread-leader': (el) => act('thread-opt', () => api('PATCH', `/api/threads/${el.dataset.thread}`, { leaderAssign: pairValue(el) || 'auto' })),
   'thread-review': (el) => act('thread-opt', () => api('PATCH', `/api/threads/${el.dataset.thread}`, { review: el.value || null })),
@@ -568,14 +583,17 @@ const actions = {
     const thread = state.threads.get(el.dataset.thread);
     const count = [...state.missions.values()].filter((m) => m.threadId === thread.id).length;
     confirmThen(
-      'Xoá luồng việc này?',
-      `«${thread.title}» cùng ${count} nhiệm vụ và lịch sử chạy của chúng sẽ bị xoá khỏi bảng, kể cả nhánh làm việc chưa gộp. Mã đã gộp vào nhánh của bạn thì giữ nguyên.${thread.branch ? ` Nhánh ${thread.branch} của luồng được giữ lại trong repo nếu còn thay đổi chưa vào nhánh của bạn.` : ''}`,
-      'Xoá luồng',
+      t('Delete this workstream?', 'Xoá luồng việc này?'),
+      t(
+        `«${thread.title}» along with ${count} ${count === 1 ? 'mission' : 'missions'} and their run history will be removed from the board, including unmerged work branches. Code already merged into your branch stays untouched.${thread.branch ? ` Branch ${thread.branch} is kept in the repo if it still has unmerged changes.` : ''}`,
+        `«${thread.title}» cùng ${count} nhiệm vụ và lịch sử chạy của chúng sẽ bị xoá khỏi bảng, kể cả nhánh làm việc chưa gộp. Mã đã gộp vào nhánh của bạn thì giữ nguyên.${thread.branch ? ` Nhánh ${thread.branch} của luồng được giữ lại trong repo nếu còn thay đổi chưa vào nhánh của bạn.` : ''}`,
+      ),
+      t('Delete workstream', 'Xoá luồng'),
       async () => {
         const gone = await api('DELETE', `/api/threads/${thread.id}`);
         closeDrawer();
         go(`#/w/${thread.workspaceId}`);
-        if (gone.keptBranch) toast(`Nhánh ${gone.keptBranch} còn thay đổi chưa gộp nên được giữ lại trong repo.`, 'info');
+        if (gone.keptBranch) toast(t(`Branch ${gone.keptBranch} still has unmerged changes and was kept in the repo.`, `Nhánh ${gone.keptBranch} còn thay đổi chưa gộp nên được giữ lại trong repo.`), 'info');
       },
     );
   },
@@ -585,14 +603,17 @@ const actions = {
   },
   'ask-merge-thread': (el) => {
     const thread = state.threads.get(el.dataset.thread);
-    const base = thread.base?.branch || 'nhánh của bạn';
+    const base = thread.base?.branch || t('your branch', 'nhánh của bạn');
     confirmThen(
-      `Gộp cả luồng vào ${base}?`,
-      `Mọi nhiệm vụ đã nhận của «${thread.title}» (nhánh ${thread.branch}) sẽ được gộp vào ${base} trong thư mục dự án của bạn. Nếu git báo xung đột thì không gộp gì cả và repo giữ nguyên.`,
-      'Gộp cả luồng',
+      t(`Merge entire workstream into ${base}?`, `Gộp cả luồng vào ${base}?`),
+      t(
+        `All accepted missions in «${thread.title}» (branch ${thread.branch}) will be merged into ${base} in your project folder. If git reports a conflict, nothing is merged and your repo stays untouched.`,
+        `Mọi nhiệm vụ đã nhận của «${thread.title}» (nhánh ${thread.branch}) sẽ được gộp vào ${base} trong thư mục dự án của bạn. Nếu git báo xung đột thì không gộp gì cả và repo giữ nguyên.`,
+      ),
+      t('Merge workstream', 'Gộp cả luồng'),
       async () => {
         await api('POST', `/api/threads/${thread.id}/merge`);
-        toast(`Đã gộp luồng vào ${base}.`, 'ok');
+        toast(t(`Merged workstream into ${base}.`, `Đã gộp luồng vào ${base}.`), 'ok');
       },
       'primary',
     );
@@ -600,9 +621,12 @@ const actions = {
   'ask-pr-thread': (el) => {
     const thread = state.threads.get(el.dataset.thread);
     confirmThen(
-      'Đẩy nhánh của luồng lên origin?',
-      `Nhánh ${thread.branch} sẽ được đẩy lên remote origin của repo, rồi mở pull request vào ${thread.base?.branch || 'nhánh gốc'} (bằng GitHub CLI nếu máy có, không thì bạn nhận đường dẫn để tự mở). Việc này đưa mã ra ngoài máy bạn.`,
-      'Đẩy lên và mở pull request',
+      t('Push workstream branch to origin?', 'Đẩy nhánh của luồng lên origin?'),
+      t(
+        `Branch ${thread.branch} will be pushed to origin and a pull request opened into ${thread.base?.branch || 'the base branch'} (via GitHub CLI if installed, otherwise you will get a link to open it). This pushes code outside your machine.`,
+        `Nhánh ${thread.branch} sẽ được đẩy lên remote origin của repo, rồi mở pull request vào ${thread.base?.branch || 'nhánh gốc'} (bằng GitHub CLI nếu máy có, không thì bạn nhận đường dẫn để tự mở). Việc này đưa mã ra ngoài máy bạn.`,
+      ),
+      t('Push and open pull request', 'Đẩy lên và mở pull request'),
       async () => {
         const updated = await api('POST', `/api/threads/${thread.id}/pr`);
         prToast(updated.pr);
@@ -619,7 +643,7 @@ const actions = {
   'save-workspace': (form) =>
     act('save-workspace', async () => {
       const data = formData(form);
-      if (!data.path?.trim()) throw new Error('Hãy nhập hoặc chọn thư mục dự án.');
+      if (!data.path?.trim()) throw new Error(t('Please enter or choose a project folder.', 'Hãy nhập hoặc chọn thư mục dự án.'));
       const workspace = await api('POST', '/api/workspaces', { path: data.path, name: data.name });
       state.workspaces.set(workspace.id, workspace);
       ui.dialog = null;
@@ -635,15 +659,24 @@ const actions = {
   'save-ws-work': (form) =>
     act('ws-setting', async () => {
       const data = new FormData(form);
-      await api('PATCH', `/api/workspaces/${form.dataset.workspace}`, {
+      const workspace = state.workspaces.get(form.dataset.workspace);
+      const patch = {
         settings: {
           checks: String(data.get('checks') || '').split('\n'),
           autoCheck: data.get('autoCheck') === 'on',
+          quickChecks: String(data.get('quickChecks') || '').split('\n').map((l) => l.trim()).filter(Boolean),
+          autoQuickCheck: data.get('autoQuickCheck') === 'on',
+          riskPaths: String(data.get('riskPaths') || '').split('\n').map((l) => l.trim()).filter(Boolean),
+          envMode: String(data.get('envMode') || 'copy'),
           shared: String(data.get('shared') || '').split(','),
           depsLocked: data.get('depsLocked') === 'on',
         },
-      });
-      toast('Đã lưu cài đặt của dự án.', 'ok');
+        memoryLock: data.get('memoryLock') === 'on',
+      };
+      const memory = String(data.get('memory') || '').trim();
+      if (memory !== (workspace?.memory || '')) patch.memory = memory;
+      await api('PATCH', `/api/workspaces/${form.dataset.workspace}`, patch);
+      toast(t('Project settings saved.', 'Đã lưu cài đặt của dự án.'), 'ok');
     }),
   'remove-rule': (el) => {
     const workspace = state.workspaces.get(el.dataset.workspace);
@@ -653,10 +686,18 @@ const actions = {
   'open-workspace-folder': (el) => act('open-folder', () => api('POST', `/api/workspaces/${el.dataset.workspace}/open`)),
   'ask-remove-workspace': (el) => {
     const workspace = state.workspaces.get(el.dataset.workspace);
-    confirmThen('Xoá dự án khỏi bảng?', `«${workspace.name}» và các nhiệm vụ của nó sẽ biến mất khỏi bảng, các nhánh làm việc chưa gộp sẽ bị xoá. Thư mục và mã nguồn của bạn giữ nguyên.`, 'Xoá dự án', async () => {
-      await api('DELETE', `/api/workspaces/${workspace.id}`);
-      go('#/');
-    });
+    confirmThen(
+      t('Remove project from board?', 'Xoá dự án khỏi bảng?'),
+      t(
+        `«${workspace.name}» and its missions will be removed from the board, and unmerged work branches will be deleted. Your folder and source code stay untouched.`,
+        `«${workspace.name}» và các nhiệm vụ của nó sẽ biến mất khỏi bảng, các nhánh làm việc chưa gộp sẽ bị xoá. Thư mục và mã nguồn của bạn giữ nguyên.`,
+      ),
+      t('Remove project', 'Xoá dự án'),
+      async () => {
+        await api('DELETE', `/api/workspaces/${workspace.id}`);
+        go('#/');
+      },
+    );
   },
 
   // the home page
@@ -694,15 +735,51 @@ const actions = {
   'flow-fit': fitAll,
   'flow-follow': () => {
     const on = !ui.follow;
-    fitAll();
+    refit();
     ui.follow = on;
   },
   'flow-all': (el) => {
     ui.flowAll = el.dataset.value === '1';
-    fitAll();
+    refit();
   },
   'flow-full': () => {
     ui.full = !ui.full;
+  },
+  // Very many missions: one lane of them as a list, and one of them by its name.
+  'open-lane': (el) => {
+    ui.lane = el.dataset.lane;
+    const thread = state.threads.get(el.dataset.thread);
+    if (!thread) {
+      ui.wsTab = 'list';
+      return;
+    }
+    go(threadHash(thread));
+    ui.route = { name: 'workspace', workspaceId: thread.workspaceId, missionId: null, threadId: thread.id };
+    ui.threadTab = 'list';
+    ui.taskId = null;
+    whenDrawn(() => document.getElementById('content'), (page) => page.scrollTo(0, 0));
+  },
+  'pick-lane': (el) => {
+    ui.lane = el.dataset.value;
+  },
+  'show-more': (el) => {
+    ui.shown.set(el.dataset.part, (ui.shown.get(el.dataset.part) || 0) + Number(el.dataset.by));
+  },
+  find: (el) => {
+    ui.find = { at: el.dataset.at, text: el.value };
+    refit();
+  },
+  'find-key': (el, event) => {
+    if (event.key !== 'Escape' || !el.value) return false;
+    event.stopPropagation();
+    return actions['find-clear'](el);
+  },
+  'find-clear': () => {
+    ui.find = { at: '', text: '' };
+    const field = document.querySelector('[data-input="find"]');
+    if (field) field.value = '';
+    field?.focus();
+    refit();
   },
   'cut-link': (el) => {
     const { from, to } = el.dataset;
@@ -738,6 +815,9 @@ const actions = {
   'composer-mode': (el) => {
     ui.composer.mode = el.dataset.value;
   },
+  'composer-preset': (el) => {
+    ui.composer.preset = el.dataset.value || '';
+  },
   'toggle-composer': () => {
     ui.composerOpen = !ui.composerOpen;
   },
@@ -771,12 +851,12 @@ const actions = {
   'save-template': (form) =>
     act('settings', async () => {
       const text = form.elements.text.value.trim();
-      if (!text) throw new Error('Mẫu chưa có nội dung.');
+      if (!text) throw new Error(t('Template has no content.', 'Mẫu chưa có nội dung.'));
       const c = ui.composer;
       const template = { name: form.elements.name.value.trim(), text, mode: c.mode, leader: c.mode === 'plan' ? c.leader : '', review: c.review, toolset: c.toolset };
       await patchSettings({ templates: [...(state.settings.templates || []), template] });
       ui.dialog = null;
-      toast('Đã lưu mẫu. Lần sau chọn ở nút Mẫu khi giao việc.', 'ok');
+      toast(t('Template saved. Pick it from Templates next time you assign work.', 'Đã lưu mẫu. Lần sau chọn ở nút Mẫu khi giao việc.'), 'ok');
     }),
   'remove-template': (el) => act('settings', () => patchSettings({ templates: (state.settings.templates || []).filter((t) => t.id !== el.dataset.template) })),
   'attach-pick': (el) => {
@@ -807,6 +887,7 @@ const actions = {
       else if (c.stack) body.stack = true;
       if (c.review) body.review = c.review;
       if (c.toolset) body.toolset = c.toolset;
+      if (c.preset) body.preset = c.preset;
       if (c.mode === 'plan') Object.assign(body, { autoStart: c.autoStart, approval: c.each ? 'each' : 'auto', ...(c.leader ? { leaderAssign: c.leader } : {}) });
       else Object.assign(body, { tier: c.tier || 'medium', role: c.role || 'build', assign: c.assign || 'auto' });
       const mission = await api('POST', '/api/missions', body);
@@ -850,7 +931,7 @@ const actions = {
       ui.dialog = null;
       // What was open belongs to the earlier go.
       closeDrawer();
-      toast(fresh ? 'Đã dọn xong, trưởng nhóm đang lập kế hoạch mới.' : 'Đã dọn xong, đội bắt đầu làm lại.', 'ok');
+      toast(fresh ? t('Cleared — leader is creating a new plan.', 'Đã dọn xong, trưởng nhóm đang lập kế hoạch mới.') : t('Cleared — team is restarting work.', 'Đã dọn xong, đội bắt đầu làm lại.'), 'ok');
       if (currentMission()?.id !== id) go(missionHash(mission));
     });
   },
@@ -886,20 +967,26 @@ const actions = {
     act(`mission:${el.dataset.mission}`, async () => {
       const mission = await api('POST', `/api/missions/${el.dataset.mission}/deliver`);
       if (ui.dialog?.type === 'diff') ui.dialog = null;
-      toast(`Đã đưa ${mission.worktree?.delivered?.files?.length || 0} tệp thay đổi vào thư mục dự án, chưa commit.`, 'ok');
+      const n = mission.worktree?.delivered?.files?.length || 0;
+      toast(t(`Applied ${n} changed ${n === 1 ? 'file' : 'files'} to your project folder (uncommitted).`, `Đã đưa ${n} tệp thay đổi vào thư mục dự án, chưa commit.`), 'ok');
     }),
   'ask-commit-mission': (el) => {
     const mission = missionOf(el);
     const d = mission.worktree?.delivered;
-    const branch = state.workspaces.get(mission.workspaceId)?.repo?.branch || 'nhánh đang mở';
+    const branch = state.workspaces.get(mission.workspaceId)?.repo?.branch || t('current branch', 'nhánh đang mở');
+    const n = (d?.all?.length ? d.all : d?.files || []).length;
     confirmThen(
-      `Commit lên ${branch}?`,
-      `Commit đúng ${(d?.all?.length ? d.all : d?.files || []).length} tệp mà «${mission.title}» đã đổi lên ${branch}, bằng tên git của bạn, với tiêu đề là tên nhiệm vụ. Toàn bộ nội dung hiện tại của các tệp đó được commit; các tệp khác bạn đang sửa không bị đụng tới. Không đẩy lên đâu cả.`,
+      t(`Commit to ${branch}?`, `Commit lên ${branch}?`),
+      t(
+        `Commit the ${n} ${n === 1 ? 'file' : 'files'} changed by «${mission.title}» to ${branch} under your git author name, using the mission title as the message. The full current contents of those files will be committed; other files you edited stay untouched. Nothing is pushed.`,
+        `Commit đúng ${n} tệp mà «${mission.title}» đã đổi lên ${branch}, bằng tên git của bạn, với tiêu đề là tên nhiệm vụ. Toàn bộ nội dung hiện tại của các tệp đó được commit; các tệp khác bạn đang sửa không bị đụng tới. Không đẩy lên đâu cả.`,
+      ),
       'Commit',
       () =>
         act(`mission:${mission.id}`, async () => {
           const updated = await api('POST', `/api/missions/${mission.id}/commit`);
-          toast(`Đã commit lên ${updated.worktree?.delivered?.commit?.branch || branch}. Chưa đẩy lên đâu cả.`, 'ok');
+          const target = updated.worktree?.delivered?.commit?.branch || branch;
+          toast(t(`Committed to ${target}. Not pushed.`, `Đã commit lên ${target}. Chưa đẩy lên đâu cả.`), 'ok');
         }),
       'primary',
     );
@@ -907,22 +994,29 @@ const actions = {
   'ask-undo-mission': (el) => {
     const mission = missionOf(el);
     const d = mission.worktree?.delivered;
+    const n = (d?.all?.length ? d.all : d?.files || []).length;
     confirmThen(
-      'Gỡ khỏi thư mục dự án?',
-      `${(d?.all?.length ? d.all : d?.files || []).length} tệp «${mission.title}» đã đưa vào thư mục dự án sẽ trở về như trước, và nhiệm vụ được bỏ. Chỉ làm được khi bạn chưa sửa tiếp các tệp đó; nếu đã sửa thì không có gì bị đụng tới.`,
-      'Gỡ ra',
+      t('Revert from project folder?', 'Gỡ khỏi thư mục dự án?'),
+      t(
+        `The ${n} ${n === 1 ? 'file' : 'files'} applied by «${mission.title}» will be reverted to their previous state and the mission discarded. Only works if you have not edited those files since; otherwise nothing is touched.`,
+        `${n} tệp «${mission.title}» đã đưa vào thư mục dự án sẽ trở về như trước, và nhiệm vụ được bỏ. Chỉ làm được khi bạn chưa sửa tiếp các tệp đó; nếu đã sửa thì không có gì bị đụng tới.`,
+      ),
+      t('Revert', 'Gỡ ra'),
       async () => {
         await api('POST', `/api/missions/${mission.id}/discard`);
-        toast('Đã gỡ các thay đổi khỏi thư mục dự án.', 'ok');
+        toast(t('Reverted changes from project folder.', 'Đã gỡ các thay đổi khỏi thư mục dự án.'), 'ok');
       },
     );
   },
   'ask-pr-mission': (el) => {
     const mission = missionOf(el);
     confirmThen(
-      'Đẩy nhánh lên origin và mở pull request?',
-      `Nhánh ${mission.worktree?.branch} sẽ được đẩy lên remote origin của repo, rồi mở pull request vào ${mission.worktree?.baseBranch} (bằng GitHub CLI nếu máy có, không thì bạn nhận đường dẫn để tự mở). Việc này đưa mã ra ngoài máy bạn. Nhiệm vụ vẫn mở: sửa tiếp rồi bấm lại để đẩy thêm.`,
-      'Đẩy lên và mở pull request',
+      t('Push branch to origin and open pull request?', 'Đẩy nhánh lên origin và mở pull request?'),
+      t(
+        `Branch ${mission.worktree?.branch} will be pushed to origin and a pull request opened into ${mission.worktree?.baseBranch} (via GitHub CLI if installed, otherwise you will get a link to open it). This pushes code outside your machine. The mission stays open: keep editing and click again to push updates.`,
+        `Nhánh ${mission.worktree?.branch} sẽ được đẩy lên remote origin của repo, rồi mở pull request vào ${mission.worktree?.baseBranch} (bằng GitHub CLI nếu máy có, không thì bạn nhận đường dẫn để tự mở). Việc này đưa mã ra ngoài máy bạn. Nhiệm vụ vẫn mở: sửa tiếp rồi bấm lại để đẩy thêm.`,
+      ),
+      t('Push and open pull request', 'Đẩy lên và mở pull request'),
       () =>
         act(`pr:${mission.id}`, async () => {
           const updated = await api('POST', `/api/missions/${mission.id}/pr`);
@@ -935,40 +1029,62 @@ const actions = {
     const mission = missionOf(el);
     if (mission.worktree?.line) {
       confirmThen(
-        'Nhận vào luồng?',
-        `Kết quả của «${mission.title}» được đưa vào nhánh của luồng (${mission.worktree.baseBranch}), rồi nhánh làm việc được dọn đi. Nhánh của bạn và thư mục dự án chưa đổi. Nhiệm vụ sau trong luồng sẽ làm tiếp trên kết quả này.`,
-        'Nhận vào luồng',
+        t('Accept into workstream?', 'Nhận vào luồng?'),
+        t(
+          `Results of «${mission.title}» will be merged into the workstream branch (${mission.worktree.baseBranch}), and the task branch cleaned up. Your branch and project folder stay untouched. Subsequent missions in this workstream will build on these changes.`,
+          `Kết quả của «${mission.title}» được đưa vào nhánh của luồng (${mission.worktree.baseBranch}), rồi nhánh làm việc được dọn đi. Nhánh của bạn và thư mục dự án chưa đổi. Nhiệm vụ sau trong luồng sẽ làm tiếp trên kết quả này.`,
+        ),
+        t('Accept into workstream', 'Nhận vào luồng'),
         async () => {
           await api('POST', `/api/missions/${mission.id}/merge`);
           if (ui.dialog?.type === 'diff') ui.dialog = null;
-          toast('Đã nhận vào nhánh của luồng.', 'ok');
+          toast(t('Accepted into workstream branch.', 'Đã nhận vào nhánh của luồng.'), 'ok');
         },
         'primary',
       );
       return;
     }
     confirmThen(
-      `Gộp vào ${mission.worktree?.baseBranch}?`,
-      `Mọi thay đổi của «${mission.title}» sẽ được gộp vào nhánh ${mission.worktree?.baseBranch} trong thư mục dự án của bạn, rồi nhánh làm việc được dọn đi.`,
-      'Gộp',
+      t(`Merge into ${mission.worktree?.baseBranch}?`, `Gộp vào ${mission.worktree?.baseBranch}?`),
+      t(
+        `All changes from «${mission.title}» will be merged into branch ${mission.worktree?.baseBranch} in your project folder, and the work branch cleaned up.`,
+        `Mọi thay đổi của «${mission.title}» sẽ được gộp vào nhánh ${mission.worktree?.baseBranch} trong thư mục dự án của bạn, rồi nhánh làm việc được dọn đi.`,
+      ),
+      t('Merge', 'Gộp'),
       async () => {
         await api('POST', `/api/missions/${mission.id}/merge`);
-        toast(`Đã gộp vào ${mission.worktree?.baseBranch}.`, 'ok');
+        toast(t(`Merged into ${mission.worktree?.baseBranch}.`, `Đã gộp vào ${mission.worktree?.baseBranch}.`), 'ok');
       },
       'primary',
     );
   },
   'ask-discard-mission': (el) => {
     const mission = missionOf(el);
-    confirmThen('Bỏ nhiệm vụ này?', `Mọi lượt đang chạy của «${mission.title}» sẽ dừng${mission.worktree && !mission.worktree.removed ? ', nhánh làm việc và mọi thay đổi trên đó bị xoá' : ''}. Thay đổi nó đã đưa vào thư mục dự án thì được gỡ ra nếu chưa commit, đã commit thì giữ nguyên. Không khôi phục được.`, 'Bỏ nhiệm vụ', () => api('POST', `/api/missions/${mission.id}/discard`));
+    confirmThen(
+      t('Discard this mission?', 'Bỏ nhiệm vụ này?'),
+      t(
+        `All running turns of «${mission.title}» will stop${mission.worktree && !mission.worktree.removed ? ', and its work branch and changes will be deleted' : ''}. Uncommitted changes already applied to your project folder will be reverted; committed ones stay intact. This cannot be undone.`,
+        `Mọi lượt đang chạy của «${mission.title}» sẽ dừng${mission.worktree && !mission.worktree.removed ? ', nhánh làm việc và mọi thay đổi trên đó bị xoá' : ''}. Thay đổi nó đã đưa vào thư mục dự án thì được gỡ ra nếu chưa commit, đã commit thì giữ nguyên. Không khôi phục được.`,
+      ),
+      t('Discard mission', 'Bỏ nhiệm vụ'),
+      () => api('POST', `/api/missions/${mission.id}/discard`),
+    );
   },
   'ask-delete-mission': (el) => {
     const mission = missionOf(el);
-    confirmThen('Xoá nhiệm vụ khỏi bảng?', `«${mission.title}» cùng lịch sử chạy của nó sẽ bị xoá${mission.worktree && !mission.worktree.removed ? ', kể cả nhánh làm việc chưa gộp' : ''}.`, 'Xoá', async () => {
-      await api('DELETE', `/api/missions/${mission.id}`);
-      closeDrawer();
-      go(`#/w/${mission.workspaceId}`);
-    });
+    confirmThen(
+      t('Delete mission from board?', 'Xoá nhiệm vụ khỏi bảng?'),
+      t(
+        `«${mission.title}» and its run history will be deleted${mission.worktree && !mission.worktree.removed ? ', including its unmerged work branch' : ''}.`,
+        `«${mission.title}» cùng lịch sử chạy của nó sẽ bị xoá${mission.worktree && !mission.worktree.removed ? ', kể cả nhánh làm việc chưa gộp' : ''}.`,
+      ),
+      t('Delete', 'Xoá'),
+      async () => {
+        await api('DELETE', `/api/missions/${mission.id}`);
+        closeDrawer();
+        go(`#/w/${mission.workspaceId}`);
+      },
+    );
   },
   'set-view': (el) => {
     ui.view = el.dataset.tab;
@@ -978,24 +1094,41 @@ const actions = {
   'mission-review': (el) => act('mission-opt', () => api('PATCH', `/api/missions/${el.dataset.mission}`, { review: el.value })),
   'mission-approval': (el) => act('mission-opt', () => api('PATCH', `/api/missions/${el.dataset.mission}`, { approval: el.checked ? 'each' : 'auto' })),
   'review-mission': (el) => act(`mission:${el.dataset.mission}`, () => api('POST', `/api/missions/${el.dataset.mission}/review`)),
+  'resolve-mission-merge': (el) =>
+    act(`merge-resolve:${el.dataset.mission}`, async () => {
+      await api('POST', `/api/missions/${el.dataset.mission}/resolve-merge`);
+      toast(t('Assigned an agent to resolve the final merge conflict.', 'Đã giao cho agent gộp xung đột ở bước gộp cuối.'), 'ok');
+    }),
   'verify-mission': (el) =>
     act(`verify:${el.dataset.mission}`, async () => {
       const mission = await api('POST', `/api/missions/${el.dataset.mission}/verify`);
-      toast(mission.checks?.ok ? 'Lệnh kiểm tra của dự án chạy qua.' : 'Lệnh kiểm tra của dự án lỗi. Xem kết quả trên nhiệm vụ.', mission.checks?.ok ? 'ok' : 'bad');
+      const { ok } = mission.checks || {};
+      const late = !ok && overtime(mission) ? mission.checks.results.find((r) => r.timedOut) : null;
+      toast(
+        ok
+          ? t('Project checks passed.', 'Lệnh kiểm tra của dự án chạy qua.')
+          : late
+            ? t(`Check timed out after ${minutesOf(late)}m and stopped — result unknown.`, `Lệnh kiểm tra chạy quá ${minutesOf(late)} phút nên đã dừng, chưa biết kết quả có ổn không.`)
+            : t('Project checks failed. See the output on the mission.', 'Lệnh kiểm tra của dự án lỗi. Xem kết quả trên nhiệm vụ.'),
+        ok ? 'ok' : late ? 'warn' : 'bad',
+      );
     }),
   // A failed check is handed to the team as a request, with the command's own output.
   'fix-checks': (el) =>
     act(`followup:${el.dataset.mission}`, async () => {
       const bad = state.missions.get(el.dataset.mission)?.checks?.results?.find((r) => !r.ok);
       if (!bad) return;
-      const text = `Lệnh kiểm tra của dự án \`${bad.command}\` đang lỗi${bad.timedOut ? ' (chạy quá 5 phút)' : ` (mã ${bad.code})`}. Hãy sửa cho lệnh này chạy qua.\n\nKết quả lệnh:\n${String(bad.output || '').slice(-2500)}`;
+      const text = t(
+        `Project check \`${bad.command}\` failed${bad.timedOut ? ` (timed out after ${minutesOf(bad)}m)` : ` (exit code ${bad.code})`}. Please fix it so this check passes.\n\nCommand output:\n${String(bad.output || '').slice(-2500)}`,
+        `Lệnh kiểm tra của dự án \`${bad.command}\` đang lỗi${bad.timedOut ? ` (chạy quá ${minutesOf(bad)} phút)` : ` (mã ${bad.code})`}. Hãy sửa cho lệnh này chạy qua.\n\nKết quả lệnh:\n${String(bad.output || '').slice(-2500)}`,
+      );
       await api('POST', `/api/missions/${el.dataset.mission}/followup`, { text });
       ui.view = viewOfLook();
     }),
   'send-followup': (form) =>
     act(`followup:${form.dataset.mission}`, async () => {
       const text = form.elements.text.value.trim();
-      if (!text) throw new Error('Hãy viết điều bạn muốn sửa hoặc thêm.');
+      if (!text) throw new Error(t('Please describe what you want to fix or add.', 'Hãy viết điều bạn muốn sửa hoặc thêm.'));
       const box = form.dataset.attach;
       await api('POST', `/api/missions/${form.dataset.mission}/followup`, { text, target: form.elements.target?.value || 'auto', attachments: attachedIds(box) });
       ui.attach.delete(box);
@@ -1015,7 +1148,7 @@ const actions = {
     act('save-task', async () => {
       const data = new FormData(form);
       const title = String(data.get('title') || '').trim();
-      if (!title) throw new Error('Hãy đặt tên việc.');
+      if (!title) throw new Error(t('Please enter a task title.', 'Hãy đặt tên việc.'));
       const task = await api('POST', `/api/missions/${form.dataset.mission}/tasks`, {
         title,
         brief: data.get('brief'),
@@ -1079,7 +1212,7 @@ const actions = {
   'resolve-task': (el) => act(`task:${el.dataset.task}`, () => api('POST', `/api/tasks/${el.dataset.task}/resolve`)),
   'ask-remove-task': (el) => {
     const task = state.tasks.get(el.dataset.task);
-    confirmThen('Xoá việc này?', `«${task.title}» sẽ bị gỡ khỏi kế hoạch.`, 'Xoá việc', async () => {
+    confirmThen(t('Delete this task?', 'Xoá việc này?'), t(`«${task.title}» will be removed from the plan.`, `«${task.title}» sẽ bị gỡ khỏi kế hoạch.`), t('Delete task', 'Xoá việc'), async () => {
       await api('DELETE', `/api/tasks/${task.id}`);
       closeDrawer();
     });
@@ -1143,8 +1276,8 @@ const actions = {
       const list = ui.comments.get(key) || [];
       const said = [...form.querySelectorAll('input[name="note"]')].map((input) => input.value.trim());
       const lines = list.map((c, index) => (said[index] ? `- ${c.file}, ${c.side === 'old' ? 'old line' : 'line'} ${c.line} (\`${c.code.trim().slice(0, 140)}\`): ${said[index]}` : null)).filter(Boolean);
-      if (!lines.length) throw new Error('Hãy viết nhận xét cho ít nhất một dòng.');
-      const text = `Nhận xét của tôi trên thay đổi, theo từng dòng:\n${lines.join('\n')}`;
+      if (!lines.length) throw new Error(t('Please write a comment for at least one line.', 'Hãy viết nhận xét cho ít nhất một dòng.'));
+      const text = `${t('My line-by-line review comments on the changes:', 'Nhận xét của tôi trên thay đổi, theo từng dòng:')}\n${lines.join('\n')}`;
       if (kind === 'task') {
         await api('POST', `/api/tasks/${id}/message`, { text });
         ui.tab = 'log';
@@ -1155,7 +1288,7 @@ const actions = {
         ui.view = viewOfLook();
       }
       ui.comments.delete(key);
-      toast(`Đã gửi ${lines.length} nhận xét cho đội.`, 'ok');
+      toast(t(`Sent ${lines.length} ${lines.length === 1 ? 'comment' : 'comments'} to the team.`, `Đã gửi ${lines.length} nhận xét cho đội.`), 'ok');
     });
   },
 
@@ -1189,9 +1322,9 @@ const actions = {
   copy: async (el) => {
     try {
       await navigator.clipboard.writeText(el.dataset.text);
-      toast('Đã chép.', 'ok');
+      toast(t('Copied.', 'Đã chép.'), 'ok');
     } catch {
-      toast('Trình duyệt không cho chép. Bôi đen rồi bấm Ctrl + C.', 'warn');
+      toast(t('Browser blocked clipboard access. Select the text and press Ctrl + C.', 'Trình duyệt không cho chép. Bôi đen rồi bấm Ctrl + C.'), 'warn');
     }
   },
   'pick-mode': (el) => {
@@ -1220,9 +1353,9 @@ const actions = {
     act('add-model', async () => {
       const provider = form.dataset.provider;
       const id = form.elements.id.value.trim();
-      if (!id) throw new Error('Hãy nhập id của model.');
+      if (!id) throw new Error(t('Please enter a model ID.', 'Hãy nhập id của model.'));
       const list = state.settings.models[provider];
-      if (list.some((m) => m.id === id)) throw new Error('Model này đã có trong danh sách.');
+      if (list.some((m) => m.id === id)) throw new Error(t('This model is already in the list.', 'Model này đã có trong danh sách.'));
       await patchSettings({ models: { [provider]: [...list, { id, label: form.elements.label.value.trim() || id }] } });
       form.elements.id.value = '';
       form.elements.label.value = '';
@@ -1233,7 +1366,7 @@ const actions = {
     const { provider, model } = el.dataset;
     const seats = [state.settings.team.leader, ...Object.values(state.settings.team.tiers)];
     if (seats.some((seat) => seat[provider] === model)) {
-      toast('Model này đang được dùng cho một mức việc. Đổi ở bảng phía trên trước.', 'warn');
+      toast(t('This model is currently assigned to a tier. Change it in the table above first.', 'Model này đang được dùng cho một mức việc. Đổi ở bảng phía trên trước.'), 'warn');
       return undefined;
     }
     return act('settings', () => patchSettings({ models: { [provider]: state.settings.models[provider].filter((m) => m.id !== model) } }));
@@ -1257,9 +1390,10 @@ const actions = {
     act('settings', async () => {
       await patchSettings({ cli: { bin: el.value || null } });
       state.providers = await api('GET', '/api/providers');
-      toast('Đã đổi bản Claude Code. Nên kiểm tra lại các model.', 'ok');
+      toast(t('Switched Claude Code binary. Consider re-checking models.', 'Đã đổi bản Claude Code. Nên kiểm tra lại các model.'), 'ok');
     }),
   'set-review': (el) => act('settings', () => patchSettings({ run: { review: el.value } })),
+  'set-preset': (el) => act('settings', () => patchSettings({ preset: el.dataset.value })),
   'set-handover': (el) => act('settings', () => patchSettings({ run: { handover: el.value } })),
   'set-autocommit': (el) => act('settings', () => patchSettings({ run: { autoCommit: el.checked } })),
   'set-permission': (el) => act('settings', () => patchSettings({ run: { permission: el.value } })),
@@ -1272,19 +1406,100 @@ const actions = {
   'save-deepseek-key': (form) =>
     act('deepseek-key', async () => {
       const key = form.elements.key.value.trim();
-      if (!key) throw new Error('Hãy dán khoá API DeepSeek.');
+      if (!key) throw new Error(t('Please paste your DeepSeek API key.', 'Hãy dán khoá API DeepSeek.'));
       state.providers = await api('POST', '/api/providers/deepseek/key', { key });
       form.elements.key.value = '';
-      toast(state.providers.deepseek.ok ? 'Đã lưu khoá, DeepSeek sẵn sàng.' : 'Đã lưu khoá nhưng DeepSeek chưa nhận.', state.providers.deepseek.ok ? 'ok' : 'bad');
+      toast(state.providers.deepseek.ok ? t('Key saved — DeepSeek is ready.', 'Đã lưu khoá, DeepSeek sẵn sàng.') : t('Key saved, but DeepSeek rejected it.', 'Đã lưu khoá nhưng DeepSeek chưa nhận.'), state.providers.deepseek.ok ? 'ok' : 'bad');
     }),
   'clear-deepseek-key': () =>
     act('deepseek-key', async () => {
       state.providers = await api('POST', '/api/providers/deepseek/key', { key: '' });
     }),
 
-  // Claude is signed in and out in Claude Code itself; the board asks it again who is signed in.
+  // Claude accounts. Each signs in through Claude Code, in a config folder of its own.
   'claude-refresh': () => readAgain('claude'),
-  'set-provider': (el) => act('settings', () => patchSettings({ providers: { [el.name]: { enabled: el.checked } } })),
+  'claude-refresh-one': (el) =>
+    act(`claude-refresh:${el.dataset.account}`, async () => {
+      await api('POST', `/api/claude/accounts/${el.dataset.account}/refresh`);
+      state.providers = await api('GET', '/api/providers');
+    }),
+  // A new account, or with `account` or `machine` one on the list whose sign-in is gone.
+  'claude-add': (el) =>
+    act('claude-add', async () => {
+      const { machine, account } = el.dataset;
+      await api('POST', '/api/claude/accounts', machine ? { machine: true } : account ? { account } : {});
+      state.providers = await api('GET', '/api/providers');
+      showSignIn();
+    }),
+  'claude-code': (form) =>
+    act(`claude-code:${form.dataset.login}`, async () => {
+      const code = form.elements.code.value.trim();
+      if (!code) throw new Error(t('Please paste the Claude verification code.', 'Hãy dán mã xác thực Claude.'));
+      const done = await api('POST', `/api/claude/logins/${form.dataset.login}/code`, { code });
+      form.elements.code.value = '';
+      state.providers = await api('GET', '/api/providers');
+      const who = done.account ? accountFull(done.account) : t('Claude account', 'Tài khoản Claude');
+      toast(
+        done.warning ||
+          (done.account?.active
+            ? t(`${who} signed in.`, `${who} đã đăng nhập.`)
+            : t(`${who} added. Click "Use this account" to run tasks on it.`, `${who} đã vào. Muốn chạy việc trên nó thì bấm "Dùng tài khoản này".`)),
+        done.warning ? 'warn' : 'ok',
+      );
+    }),
+  'claude-cancel': (el) =>
+    act('claude-add', async () => {
+      await api('DELETE', `/api/claude/logins/${el.dataset.login}`);
+      state.providers = await api('GET', '/api/providers');
+    }),
+  'claude-use': (el) =>
+    act(`claude-use:${el.dataset.account}`, async () => {
+      const waiting = [...state.missions.values()].filter((m) => missionWait(m)?.on.provider === 'claude').length;
+      await api('POST', `/api/claude/accounts/${el.dataset.account}/use`);
+      state.providers = await api('GET', '/api/providers');
+      closeMenus();
+      const now = state.providers.claude.accounts.find((a) => a.active);
+      const spent = now?.limitedUntil;
+      const more = spent
+        ? t(` This account is also rate-limited on Claude until ${fmtWhen(spent)}.`, ` Tài khoản này cũng hết hạn mức Claude tới ${fmtWhen(spent)}.`)
+        : waiting
+          ? t(` ${waiting} waiting ${waiting === 1 ? 'mission' : 'missions'} will resume.`, ` ${waiting} nhiệm vụ đang chờ sẽ chạy tiếp.`)
+          : '';
+      toast(t(`Claude tasks will now run on ${now ? accountFull(now) : 'this account'}.${more}`, `Việc Claude từ giờ chạy trên ${now ? accountFull(now) : 'tài khoản này'}.${more}`), spent ? 'warn' : 'ok');
+    }),
+  'claude-try': (el) =>
+    act(`claude-try:${el.dataset.account}`, async () => {
+      await api('POST', `/api/claude/accounts/${el.dataset.account}/try`);
+      state.providers = await api('GET', '/api/providers');
+      const trial = state.providers.claude.accounts.find((a) => a.id === el.dataset.account)?.trial;
+      if (trial) toast(trial.ok ? t('This account can take work.', 'Tài khoản này nhận việc được.') : t(`Test run failed: ${trial.note}`, `Chạy thử không được: ${trial.note}`), trial.ok ? 'ok' : 'bad');
+    }),
+  'claude-remove': (el) => {
+    const account = state.providers.claude?.accounts.find((a) => a.id === el.dataset.account);
+    if (!account) return undefined;
+    confirmThen(
+      t('Remove Claude account?', 'Gỡ tài khoản Claude?'),
+      t(
+        `${accountFull(account)} will be signed out of Workboard and its dedicated config folder deleted. Your Claude account, plan, and sign-in in the Claude app are not affected.`,
+        `${accountFull(account)} sẽ được đăng xuất khỏi Workboard và thư mục riêng của nó bị xoá. Tài khoản Claude, gói Claude và đăng nhập trong app Claude không bị ảnh hưởng.`,
+      ),
+      t('Remove', 'Gỡ'),
+      () =>
+        act('claude-remove', async () => {
+          await api('DELETE', `/api/claude/accounts/${account.id}`);
+          state.providers = await api('GET', '/api/providers');
+        }),
+    );
+    return undefined;
+  },
+  // Work moves on by itself to an account that has room, or not.
+  'set-auto-switch': (el) => act('settings', () => patchSettings({ providers: { [el.name]: { autoSwitch: el.checked } } })),
+  'set-provider': (el) =>
+    act('settings', async () => {
+      await patchSettings({ providers: { [el.name]: { enabled: el.checked } } });
+      // This server does not send the providers again when DeepSeek is switched.
+      state.providers = await api('GET', '/api/providers');
+    }),
 
   // ChatGPT accounts. Each runs Codex in a CODEX_HOME of its own.
   'chatgpt-refresh': () => readAgain('chatgpt'),
@@ -1304,7 +1519,7 @@ const actions = {
     act(`chatgpt-finish:${el.dataset.login}`, async () => {
       await api('POST', `/api/chatgpt/logins/${el.dataset.login}/finish`);
       state.providers = await api('GET', '/api/providers');
-      toast('Đã xác nhận đăng nhập ChatGPT.', 'ok');
+      toast(t('ChatGPT sign-in confirmed.', 'Đã xác nhận đăng nhập ChatGPT.'), 'ok');
     }),
   'chatgpt-cancel': (el) =>
     act('chatgpt-add', async () => {
@@ -1319,23 +1534,30 @@ const actions = {
       closeMenus();
       const now = state.providers.chatgpt.accounts.find((a) => a.active);
       const spent = now?.limitedUntil;
-      const more = spent ? ` Tài khoản này cũng hết hạn mức ChatGPT tới ${fmtWhen(spent)}.` : waiting ? ` ${waiting} nhiệm vụ đang chờ sẽ chạy tiếp.` : '';
-      toast(`Việc ChatGPT từ giờ chạy trên ${now ? accountFull(now) : 'tài khoản này'}.${more}`, spent ? 'warn' : 'ok');
+      const more = spent
+        ? t(` This account is also rate-limited on ChatGPT until ${fmtWhen(spent)}.`, ` Tài khoản này cũng hết hạn mức ChatGPT tới ${fmtWhen(spent)}.`)
+        : waiting
+          ? t(` ${waiting} waiting ${waiting === 1 ? 'mission' : 'missions'} will resume.`, ` ${waiting} nhiệm vụ đang chờ sẽ chạy tiếp.`)
+          : '';
+      toast(t(`ChatGPT tasks will now run on ${now ? accountFull(now) : 'this account'}.${more}`, `Việc ChatGPT từ giờ chạy trên ${now ? accountFull(now) : 'tài khoản này'}.${more}`), spent ? 'warn' : 'ok');
     }),
   'chatgpt-try': (el) =>
     act(`chatgpt-try:${el.dataset.account}`, async () => {
       await api('POST', `/api/chatgpt/accounts/${el.dataset.account}/try`);
       state.providers = await api('GET', '/api/providers');
       const trial = state.providers.chatgpt.accounts.find((a) => a.id === el.dataset.account)?.trial;
-      if (trial) toast(trial.ok ? 'Tài khoản này nhận việc được.' : `Chạy thử không được: ${trial.note}`, trial.ok ? 'ok' : 'bad');
+      if (trial) toast(trial.ok ? t('This account can take work.', 'Tài khoản này nhận việc được.') : t(`Test run failed: ${trial.note}`, `Chạy thử không được: ${trial.note}`), trial.ok ? 'ok' : 'bad');
     }),
   'chatgpt-remove': (el) => {
     const account = state.providers.chatgpt?.accounts.find((a) => a.id === el.dataset.account);
     if (!account) return undefined;
     confirmThen(
-      'Gỡ tài khoản ChatGPT?',
-      `${accountFull(account)} sẽ được đăng xuất khỏi Workboard và thư mục CODEX_HOME riêng của nó bị xoá. Tài khoản ChatGPT, gói và đăng nhập trong app Codex không bị ảnh hưởng.`,
-      'Gỡ',
+      t('Remove ChatGPT account?', 'Gỡ tài khoản ChatGPT?'),
+      t(
+        `${accountFull(account)} will be signed out of Workboard and its dedicated CODEX_HOME folder deleted. Your ChatGPT account, plan, and sign-in in the Codex app are not affected.`,
+        `${accountFull(account)} sẽ được đăng xuất khỏi Workboard và thư mục CODEX_HOME riêng của nó bị xoá. Tài khoản ChatGPT, gói và đăng nhập trong app Codex không bị ảnh hưởng.`,
+      ),
+      t('Remove', 'Gỡ'),
       () =>
         act('chatgpt-remove', async () => {
           await api('DELETE', `/api/chatgpt/accounts/${account.id}`);
@@ -1348,7 +1570,8 @@ const actions = {
     act('chatgpt-sync-models', async () => {
       const res = await api('POST', '/api/chatgpt/models/sync');
       state.settings = res.settings;
-      toast(`Codex có ${res.catalog.models.length} model cho tài khoản đang dùng. Danh sách đã cập nhật.`, 'ok');
+      const n = res.catalog.models.length;
+      toast(t(`Codex has ${n} ${n === 1 ? 'model' : 'models'} for the active account. List updated.`, `Codex có ${n} model cho tài khoản đang dùng. Danh sách đã cập nhật.`), 'ok');
     }),
 
   // Google accounts. One is in use at a time, and only the user changes which.
@@ -1369,12 +1592,18 @@ const actions = {
   'google-code': (form) =>
     act(`google-code:${form.dataset.login}`, async () => {
       const code = form.elements.code.value.trim();
-      if (!code) throw new Error('Hãy dán mã xác thực Google.');
+      if (!code) throw new Error(t('Please paste the Google verification code.', 'Hãy dán mã xác thực Google.'));
       const done = await api('POST', `/api/google/logins/${form.dataset.login}/code`, { code });
       form.elements.code.value = '';
       state.providers = await api('GET', '/api/providers');
-      const who = done.account ? accountFull(done.account) : 'Tài khoản Google';
-      toast(done.warning || (done.account?.active ? `${who} đã đăng nhập.` : `${who} đã vào. Muốn chạy việc trên nó thì bấm "Dùng tài khoản này".`), done.warning ? 'warn' : 'ok');
+      const who = done.account ? accountFull(done.account) : t('Google account', 'Tài khoản Google');
+      toast(
+        done.warning ||
+          (done.account?.active
+            ? t(`${who} signed in.`, `${who} đã đăng nhập.`)
+            : t(`${who} added. Click "Use this account" to run tasks on it.`, `${who} đã vào. Muốn chạy việc trên nó thì bấm "Dùng tài khoản này".`)),
+        done.warning ? 'warn' : 'ok',
+      );
     }),
   'google-cancel': (el) =>
     act('google-add', async () => {
@@ -1389,23 +1618,30 @@ const actions = {
       closeMenus();
       const now = state.providers.google.accounts.find((a) => a.active);
       const spent = now?.limited?.gemini;
-      const more = spent ? ` Tài khoản này cũng hết hạn mức Gemini tới ${fmtWhen(spent)}.` : waiting ? ` ${waiting} nhiệm vụ đang chờ sẽ chạy tiếp.` : '';
-      toast(`Việc Google từ giờ chạy trên ${now ? accountFull(now) : 'tài khoản này'}.${more}`, spent ? 'warn' : 'ok');
+      const more = spent
+        ? t(` This account is also rate-limited on Gemini until ${fmtWhen(spent)}.`, ` Tài khoản này cũng hết hạn mức Gemini tới ${fmtWhen(spent)}.`)
+        : waiting
+          ? t(` ${waiting} waiting ${waiting === 1 ? 'mission' : 'missions'} will resume.`, ` ${waiting} nhiệm vụ đang chờ sẽ chạy tiếp.`)
+          : '';
+      toast(t(`Google tasks will now run on ${now ? accountFull(now) : 'this account'}.${more}`, `Việc Google từ giờ chạy trên ${now ? accountFull(now) : 'tài khoản này'}.${more}`), spent ? 'warn' : 'ok');
     }),
   'google-try': (el) =>
     act(`google-try:${el.dataset.account}`, async () => {
       await api('POST', `/api/google/accounts/${el.dataset.account}/try`);
       state.providers = await api('GET', '/api/providers');
       const trial = state.providers.google.accounts.find((a) => a.id === el.dataset.account)?.trial;
-      if (trial) toast(trial.ok ? 'Tài khoản này nhận việc được.' : `Chạy thử không được: ${trial.note}`, trial.ok ? 'ok' : 'bad');
+      if (trial) toast(trial.ok ? t('This account can take work.', 'Tài khoản này nhận việc được.') : t(`Test run failed: ${trial.note}`, `Chạy thử không được: ${trial.note}`), trial.ok ? 'ok' : 'bad');
     }),
   'google-remove': (el) => {
     const account = state.providers.google?.accounts.find((a) => a.id === el.dataset.account);
     if (!account) return undefined;
     confirmThen(
-      'Gỡ tài khoản Google?',
-      `${accountFull(account)} sẽ được đăng xuất khỏi Workboard và thư mục riêng của nó bị xoá. Tài khoản Google, gói AI Pro và đăng nhập trong app Antigravity không bị ảnh hưởng.`,
-      'Gỡ',
+      t('Remove Google account?', 'Gỡ tài khoản Google?'),
+      t(
+        `${accountFull(account)} will be signed out of Workboard and its dedicated config folder deleted. Your Google account, AI Pro plan, and sign-in in the Antigravity app are not affected.`,
+        `${accountFull(account)} sẽ được đăng xuất khỏi Workboard và thư mục riêng của nó bị xoá. Tài khoản Google, gói AI Pro và đăng nhập trong app Antigravity không bị ảnh hưởng.`,
+      ),
+      t('Remove', 'Gỡ'),
       () =>
         act('google-remove', async () => {
           await api('DELETE', `/api/google/accounts/${account.id}`);
@@ -1418,7 +1654,8 @@ const actions = {
     act('google-sync-models', async () => {
       const res = await api('POST', '/api/google/models/sync');
       state.settings = res.settings;
-      toast(`agy có ${res.catalog.models.length} model cho tài khoản đang dùng. Danh sách đã cập nhật.`, 'ok');
+      const n = res.catalog.models.length;
+      toast(t(`agy has ${n} ${n === 1 ? 'model' : 'models'} for the active account. List updated.`, `agy có ${n} model cho tài khoản đang dùng. Danh sách đã cập nhật.`), 'ok');
     }),
   'move-provider': (el) => {
     const order = [...(state.settings.routing.order || ['claude', 'google', 'chatgpt', 'deepseek'])];
@@ -1431,31 +1668,47 @@ const actions = {
   'ask-quit': () => {
     const live = liveRuns().length;
     confirmThen(
-      'Tắt Workboard?',
-      live ? `Còn ${live} lượt đang chạy: chúng sẽ bị dừng và nhiệm vụ chuyển sang tạm dừng, lần mở sau bấm Tiếp tục để chạy lại. Mở lại Workboard bằng lệnh npm start, hoặc biểu tượng trên màn hình nếu đã tạo.` : 'Máy chủ Workboard sẽ dừng và trang này mất kết nối. Mở lại bằng lệnh npm start ở thư mục Workboard, hoặc biểu tượng trên màn hình nếu đã tạo.',
-      'Tắt',
+      t('Quit Workboard?', 'Tắt Workboard?'),
+      live
+        ? t(
+            `${live} ${live === 1 ? 'run is' : 'runs are'} still active: they will stop and their missions will pause so you can resume next time. Restart Workboard with npm start, or from the desktop shortcut if created.`,
+            `Còn ${live} lượt đang chạy: chúng sẽ bị dừng và nhiệm vụ chuyển sang tạm dừng, lần mở sau bấm Tiếp tục để chạy lại. Mở lại Workboard bằng lệnh npm start, hoặc biểu tượng trên màn hình nếu đã tạo.`,
+          )
+        : t(
+            'The Workboard server will stop and this page will disconnect. Restart it with npm start in the Workboard folder, or from the desktop shortcut if created.',
+            'Máy chủ Workboard sẽ dừng và trang này mất kết nối. Mở lại bằng lệnh npm start ở thư mục Workboard, hoặc biểu tượng trên màn hình nếu đã tạo.',
+          ),
+      t('Quit', 'Tắt'),
       async () => {
         await api('POST', '/api/quit', { force: true });
-        toast('Đã tắt Workboard. Mở lại: chạy npm start ở thư mục Workboard, hoặc bấm biểu tượng trên màn hình nếu đã tạo.', 'info');
+        toast(t('Workboard stopped. To reopen: run npm start in the Workboard folder, or use the desktop shortcut.', 'Đã tắt Workboard. Mở lại: chạy npm start ở thư mục Workboard, hoặc bấm biểu tượng trên màn hình nếu đã tạo.'), 'info');
       },
     );
   },
   'claude-link': (el) =>
     act('claude-link', async () => {
       state.server.claudeLink = await api('POST', '/api/claude-link', { op: el.dataset.op });
-      toast(el.dataset.op === 'remove' ? 'Đã gỡ công cụ Workboard khỏi Claude Code.' : 'Đã cài. Mở lại phiên Claude để thấy công cụ Workboard.', 'ok');
+      toast(
+        el.dataset.op === 'remove'
+          ? t('Removed Workboard tools from Claude Code.', 'Đã gỡ công cụ Workboard khỏi Claude Code.')
+          : t('Installed. Reopen your Claude session to see Workboard tools.', 'Đã cài. Mở lại phiên Claude để thấy công cụ Workboard.'),
+        'ok',
+      );
     }),
 
   // The tools in Claude Code belong to another copy of Workboard on this machine.
   'ask-claude-link': () => {
     const other = state.server.claudeLink?.other;
     confirmThen(
-      'Chuyển công cụ của Claude Code sang bản này?',
-      `Hiện các phiên Claude giao việc cho bản Workboard ở ${other}. Chuyển rồi thì phiên Claude mở sau đó giao việc cho bảng này; bản kia vẫn chạy, và chuyển lại được ở Cài đặt của nó.`,
-      'Chuyển sang bản này',
+      t('Switch Claude Code tools to this instance?', 'Chuyển công cụ của Claude Code sang bản này?'),
+      t(
+        `Claude sessions currently route work to the Workboard copy at ${other}. After switching, new Claude sessions will route to this board; the other copy keeps running and can be switched back in its Settings.`,
+        `Hiện các phiên Claude giao việc cho bản Workboard ở ${other}. Chuyển rồi thì phiên Claude mở sau đó giao việc cho bảng này; bản kia vẫn chạy, và chuyển lại được ở Cài đặt của nó.`,
+      ),
+      t('Switch to this instance', 'Chuyển sang bản này'),
       async () => {
         state.server.claudeLink = await api('POST', '/api/claude-link', { op: 'install' });
-        toast('Đã chuyển. Mở lại phiên Claude để dùng công cụ của bản này.', 'ok');
+        toast(t('Switched. Reopen your Claude session to use this instance’s tools.', 'Đã chuyển. Mở lại phiên Claude để dùng công cụ của bản này.'), 'ok');
       },
       'primary',
     );
@@ -1597,7 +1850,10 @@ function onRoute() {
     if (next.workspaceId !== before.workspaceId) ui.wsTab = ui.look;
     ui.view = viewOfLook();
   }
-  if (changedThread) ui.threadTab = ui.look;
+  if (changedThread) {
+    ui.threadTab = ui.look;
+    ui.lane = '';
+  }
   ui.sideOpen = false;
   ui.giveOpen = false;
   closeMenus();
@@ -1614,7 +1870,14 @@ ui.view = viewOfLook();
 wire(root);
 connect();
 render();
-// Elapsed times tick while anything runs.
+// The clocks of what runs go on by themselves. The page is drawn again for the time alone only now and then, so that
+// "5 phút trước" stays true; the home page, which draws the last hours, more often.
 setInterval(() => {
-  if (liveRuns().length || [...state.runs.values()].some((run) => isLive(run))) invalidate();
+  if (document.hidden) return;
+  for (const el of document.querySelectorAll('time[data-since]')) {
+    const text = fmtDuration(Date.now() - Date.parse(el.dataset.since));
+    if (el.textContent !== text) el.textContent = text;
+  }
+  const rest = ui.route.name === 'home' && liveRuns().length ? 5000 : 20_000;
+  if (performance.now() - drawing.at > rest) invalidate();
 }, 1000);

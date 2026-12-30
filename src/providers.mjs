@@ -1,5 +1,5 @@
-// The providers that do the work. Claude (Claude Code's own sign-in, see claude.mjs) and DeepSeek
-// (its Anthropic-compatible endpoint) run through Claude Code: each gets a generated settings
+// The providers that do the work. Claude (the Claude seats' own sign-ins) and DeepSeek (its
+// Anthropic-compatible endpoint) run through Claude Code: each gets a generated settings
 // file that says exactly where a worker connects, so a run never depends on whatever
 // ~/.claude/settings.json happens to point at today. Google (an AI Pro or Ultra
 // subscription) runs through Antigravity CLI, with its accounts kept in google.mjs. ChatGPT
@@ -12,6 +12,7 @@ import { cliInfo, resetCliCache, resolveCli, runCli } from './cli.mjs';
 import { findGit, lack } from './git.mjs';
 import { checkGoogle, checkGoogleModel, googleAvailability, publicGoogle, recordGoogleFailure, recordGoogleSuccess, usedOf } from './google.mjs';
 import { googleGroup } from './router.mjs';
+import { deleteSecret, getSecret, migratePlaintextSecret, setSecret } from './keychain.mjs';
 import { paths } from './paths.mjs';
 import { getSettings } from './settings.mjs';
 import { bus, list } from './store.mjs';
@@ -57,9 +58,11 @@ function userClaudeEnv() {
   return readJson(path.join(paths.claudeConfig, 'settings.json'), {})?.env || {};
 }
 
-/** Where the DeepSeek key comes from: one saved here, else the one Claude Code is already set up with. */
+/** Where the DeepSeek key comes from: one saved in the keychain (auto-migrating legacy plaintext), else Claude Code's, else env. */
 export function deepseekKey() {
-  const stored = readJson(paths.secrets, {})?.deepseekKey;
+  const migrated = migratePlaintextSecret('deepseekKey');
+  if (migrated) return { key: migrated, source: 'stored' };
+  const stored = getSecret('deepseekKey');
   if (stored) return { key: stored, source: 'stored' };
   const env = userClaudeEnv();
   if (env.ANTHROPIC_AUTH_TOKEN && /deepseek/i.test(env.ANTHROPIC_BASE_URL || '')) {
@@ -70,15 +73,28 @@ export function deepseekKey() {
 }
 
 export function setDeepseekKey(key) {
+  const trimmed = key ? String(key).trim() : '';
+  if (trimmed) setSecret('deepseekKey', trimmed);
+  else deleteSecret('deepseekKey');
   const secrets = readJson(paths.secrets, {});
-  if (key) secrets.deepseekKey = String(key).trim();
-  else delete secrets.deepseekKey;
-  writeJsonAtomic(paths.secrets, secrets);
+  if ('deepseekKey' in secrets) {
+    delete secrets.deepseekKey;
+    writeJsonAtomic(paths.secrets, secrets);
+  }
   state.deepseek.ok = null;
   state.deepseek.lastError = null;
   state.deepseek.blockedUntil = null;
   refreshSettingsFiles();
   save();
+}
+
+/** In-memory environment variables carrying a provider's secret, never written to disk. */
+export function providerEnv(provider) {
+  if (provider === 'deepseek') {
+    const { key } = deepseekKey();
+    return key ? { ANTHROPIC_AUTH_TOKEN: key } : {};
+  }
+  return {};
 }
 
 // ------------------------------------------------------------------ settings files
@@ -111,12 +127,13 @@ export function refreshSettingsFiles() {
     const env = {
       ...blankedEnv(),
       ANTHROPIC_BASE_URL: settings.providers.deepseek.baseUrl,
-      ANTHROPIC_AUTH_TOKEN: key,
       ANTHROPIC_DEFAULT_OPUS_MODEL: tiers.heavy.deepseek,
       ANTHROPIC_DEFAULT_SONNET_MODEL: tiers.medium.deepseek,
       ANTHROPIC_DEFAULT_HAIKU_MODEL: tiers.light.deepseek,
       ANTHROPIC_SMALL_FAST_MODEL: tiers.light.deepseek,
     };
+    // Keep ANTHROPIC_AUTH_TOKEN unset in the file so the in-memory env var from providerEnv() takes effect.
+    delete env.ANTHROPIC_AUTH_TOKEN;
     writeJsonAtomic(settingsFile('deepseek'), { env });
     writeJsonAtomic(settingsFile('deepseek', true), { env, ...lean });
   } else {
@@ -134,7 +151,7 @@ export function providerArgs(id, lean = false) {
 // ------------------------------------------------------------------ health
 
 export async function checkClaude() {
-  await claude.checkClaude();
+  await claude.checkClaudeAccounts();
   return publicProviders().claude;
 }
 
@@ -196,11 +213,12 @@ export async function checkCli() {
  * A model id can be refused by an old engine, and an alias can resolve to an older
  * model than its name suggests; this is the only way to know for sure.
  */
-export async function checkModel(provider, model) {
+export async function checkModel(provider, model, { account } = {}) {
   if (!PROVIDERS.includes(provider)) throw new Error('Nhà cung cấp không hợp lệ.');
   const started = Date.now();
   const entry = { ok: false, runsAs: null, note: '', ms: 0, at: started, cli: resolveCli().version || state.cli.version || null };
-  const ready = availability(provider, { model });
+  const runAs = provider === 'claude' ? claude.runAs(account) : null;
+  const ready = availability(provider, { model, ...(runAs ? { account: runAs.id } : {}) });
   if (!ready.ok) {
     entry.note = ready.reason;
   } else if (provider === 'google') {
@@ -219,7 +237,7 @@ export async function checkModel(provider, model) {
         '--exclude-dynamic-system-prompt-sections',
         '--tools', 'Read',
       ],
-      { cwd: paths.providers, input: 'Reply with exactly: OK', timeoutMs: 120_000 },
+      { cwd: paths.providers, input: 'Reply with exactly: OK', timeoutMs: 120_000, env: { ...providerEnv(provider), ...(runAs ? claude.envFor(runAs) : {}) } },
     );
     try {
       const lines = res.stdout.trim().split(/\r?\n/);
@@ -287,8 +305,8 @@ export async function checkChatGPT() {
 // ------------------------------------------------------------------ live signals from runs
 
 /** A `rate_limit_event` from the CLI: the real fill of a Claude limit window. */
-export function recordRateLimit(info) {
-  claude.recordRateLimit(info);
+export function recordRateLimit(info, account) {
+  claude.recordRateLimit(info, account);
 }
 
 export function recordChatGPTRateLimit(info, account) {
@@ -305,7 +323,7 @@ export function recordFailure(id, kind, { text, resetAt, account, model } = {}) 
     return;
   }
   if (id === 'claude') {
-    claude.recordFailure(kind, { text, resetAt });
+    claude.recordFailure(account, kind, { text, resetAt });
     return;
   }
   if (kind === 'balance' || kind === 'auth') state.deepseek.blockedUntil = Date.now() + 10 * 60_000;
@@ -324,7 +342,7 @@ export function recordSuccess(id, { account, model, startedAt } = {}) {
     return;
   }
   if (id === 'claude') {
-    claude.recordSuccess({ startedAt });
+    claude.recordSuccess(account, { startedAt });
     return;
   }
   state.deepseek.ok = true;
@@ -334,7 +352,9 @@ export function recordSuccess(id, { account, model, startedAt } = {}) {
 }
 
 /** The fullest Claude limit window still in force, 0-100, or null when no run has reported one yet. */
-export const claudeUsedPercent = () => claude.usedPercent();
+export function claudeUsedPercent() {
+  return claude.usedForRouting();
+}
 
 /** How full each quota group of the Google account in use is, in % ({ gemini, 3p }). */
 export const googleUsed = () => usedOf();
@@ -359,7 +379,7 @@ export function availability(id, { account, model } = {}) {
     return group && !group.ok ? { ...group, account: google.account } : google;
   }
   if (id === 'claude') {
-    return claude.availability();
+    return claude.availability({ account });
   }
   if (id === 'chatgpt') {
     return chatgpt.availability({ account });
@@ -410,6 +430,91 @@ export function usageLedger() {
   return out;
 }
 
+/** Approved task outcomes per model and provider over the last `days` days. */
+export function approvedLedger({ days = 14 } = {}) {
+  const windowMs = days * 24 * 3600_000;
+  const cutoff = Date.now() - windowMs;
+  const missions = new Map(list('missions').map((m) => [m.id, m]));
+  const runsByTask = new Map();
+  for (const run of list('runs')) {
+    if (run.kind !== 'task' || !run.taskId) continue;
+    let bucket = runsByTask.get(run.taskId);
+    if (!bucket) {
+      bucket = [];
+      runsByTask.set(run.taskId, bucket);
+    }
+    bucket.push(run);
+  }
+
+  const runTime = (r) => Date.parse(r?.endedAt || r?.finishedAt || r?.startedAt || 0) || 0;
+  const runTokens = (r) => (r.usage?.in || 0) + (r.usage?.out || 0) + (r.usage?.cacheRead || 0) + (r.usage?.cacheWrite || 0);
+  const runDuration = (r) => {
+    if (typeof r.durationMs === 'number' && r.durationMs >= 0) return r.durationMs;
+    const start = Date.parse(r.startedAt || 0);
+    const end = Date.parse(r.endedAt || r.finishedAt || 0);
+    return start && end && end >= start ? end - start : 0;
+  };
+
+  const blankAcc = () => ({ approvedTasks: 0, firstPassTasks: 0, tokens: 0, costUsd: 0, totalMs: 0 });
+  const finalize = (acc) => ({
+    approvedTasks: acc.approvedTasks,
+    firstPassTasks: acc.firstPassTasks,
+    firstPassRate: acc.approvedTasks ? Math.round((acc.firstPassTasks / acc.approvedTasks) * 1000) / 1000 : 0,
+    tokens: acc.tokens,
+    tokensPerApproved: acc.approvedTasks ? Math.round(acc.tokens / acc.approvedTasks) : 0,
+    costUsd: acc.costUsd,
+    costPerApproved: acc.approvedTasks ? acc.costUsd / acc.approvedTasks : 0,
+    avgMs: acc.approvedTasks ? Math.round(acc.totalMs / acc.approvedTasks) : 0,
+  });
+
+  const modelMap = new Map();
+  const providerAcc = Object.fromEntries(PROVIDERS.map((p) => [p, blankAcc()]));
+
+  for (const task of list('tasks')) {
+    if (task.status !== 'done') continue;
+    const mission = missions.get(task.missionId);
+    if (mission?.status === 'discarded') continue;
+    const taskRuns = (runsByTask.get(task.id) || []).slice().sort((a, b) => runTime(a) - runTime(b));
+    if (!taskRuns.length) continue;
+    const lastDone = [...taskRuns].reverse().find((r) => r.status === 'done') || taskRuns.at(-1);
+    const completedAt = Date.parse(task.completedAt || task.finishedAt || task.updatedAt || 0) || runTime(lastDone) || Date.parse(task.createdAt || 0);
+    if (!completedAt || completedAt < cutoff) continue;
+
+    const provider = lastDone.provider;
+    const model = lastDone.model || lastDone.actualModel || 'unknown';
+    if (!provider || !providerAcc[provider]) continue;
+
+    const hasFixReview = Array.isArray(task.reviews) && task.reviews.some((r) => r?.verdict === 'fix');
+    const fixedByReview = task.lastFix?.from === 'task' || task.lastFix?.from === 'final';
+    const firstPass = (task.reviewRounds || 0) === 0 && !hasFixReview && !fixedByReview;
+
+    const tokens = taskRuns.reduce((sum, r) => sum + runTokens(r), 0);
+    const costUsd = taskRuns.reduce((sum, r) => sum + (Number(r.costUsd) || 0), 0);
+    const totalMs = taskRuns.reduce((sum, r) => sum + runDuration(r), 0);
+
+    const key = `${provider}:${model}`;
+    let mAcc = modelMap.get(key);
+    if (!mAcc) {
+      mAcc = { provider, model, ...blankAcc() };
+      modelMap.set(key, mAcc);
+    }
+    for (const acc of [mAcc, providerAcc[provider]]) {
+      acc.approvedTasks += 1;
+      if (firstPass) acc.firstPassTasks += 1;
+      acc.tokens += tokens;
+      acc.costUsd += costUsd;
+      acc.totalMs += totalMs;
+    }
+  }
+
+  const models = [...modelMap.values()]
+    .map((m) => ({ provider: m.provider, model: m.model, ...finalize(m) }))
+    .sort((a, b) => b.approvedTasks - a.approvedTasks || a.tokensPerApproved - b.tokensPerApproved);
+
+  const byProvider = Object.fromEntries(PROVIDERS.map((p) => [p, finalize(providerAcc[p])]));
+  return { windowDays: days, models, byProvider };
+}
+
 // ------------------------------------------------------------------ public view
 
 export function publicProviders() {
@@ -436,5 +541,6 @@ export function publicProviders() {
     gitLack: lack(),
     models: state.models || {},
     usage: usageLedger(),
+    approved: approvedLedger(),
   };
 }

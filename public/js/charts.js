@@ -3,6 +3,7 @@
 import { cls, html, morph, raw } from './dom.js';
 import { colour } from './flow.js';
 import { PROVIDER, PROVIDERS, atWork, commandOf, compact, fmtClock, fmtDay, fmtSpan, modelLabel, num } from './format.js';
+import { isVi, lang, t } from './i18n.js';
 import { glyph, icon } from './icons.js';
 import { HOUR, MIN } from './numbers.js';
 import { state } from './store.js';
@@ -17,10 +18,12 @@ function redraw(el, key, draw) {
 
 // ---------------------------------------------------------------- tokens a day, stacked by provider
 
-const two = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const twoVi = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const twoEn = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const two = (n) => (isVi() ? twoVi : twoEn).format(n);
 const most = (days) => Math.max(...days.map((d) => d.total));
 /** What the token chart counts in: millions, or thousands on a board that has used little. */
-export const tokenUnit = (days) => (most(days) >= 1e6 ? { word: 'triệu', size: 1e6 } : { word: 'nghìn', size: 1e3 });
+export const tokenUnit = (days) => (most(days) >= 1e6 ? { word: t('M', 'triệu'), size: 1e6 } : { word: t('K', 'nghìn'), size: 1e3 });
 
 /** Round steps up to `max`, five at most. */
 function ticksTo(max) {
@@ -31,7 +34,7 @@ function ticksTo(max) {
 
 export function drawTokens(el, s) {
   const { days } = s;
-  redraw(el, JSON.stringify(days.map((d) => [d.at, d.tok])), () => {
+  redraw(el, `${lang()}|${JSON.stringify(days.map((d) => [d.at, d.tok]))}`, () => {
     const W = el.clientWidth;
     const H = el.clientHeight;
     const pad = { l: 36, r: 4, t: 12, b: 24 };
@@ -56,22 +59,22 @@ export function drawTokens(el, s) {
         return html`<path fill="${colour(v)}" d="M${x},${y(base) + h}V${y(base) + r}q0,${-r} ${r},${-r}h${bar - 2 * r}q${r},0 ${r},${r}V${y(base) + h}z"/>`;
       });
       const label = last
-        ? html`<text class="axis on" x="${wide ? x + bar / 2 : W - pad.r}" y="${H - 6}" text-anchor="${wide ? 'middle' : 'end'}">hôm nay</text>`
+        ? html`<text class="axis on" x="${wide ? x + bar / 2 : W - pad.r}" y="${H - 6}" text-anchor="${wide ? 'middle' : 'end'}">${t('today', 'hôm nay')}</text>`
         : i % every === (days.length - 1) % every && (wide || x + bar / 2 < W - 84)
           ? html`<text class="axis" x="${x + bar / 2}" y="${H - 6}" text-anchor="middle">${fmtDay(d.at)}</text>`
           : '';
-      return html`<g class="col" data-key="d${d.at}" data-day="${i}" tabindex="0" role="img" aria-label="${fmtDay(d.at)}: ${compact(d.total)} token, ${num(d.done)} việc xong">
+      return html`<g class="col" data-key="d${d.at}" data-day="${i}" tabindex="0" role="img" aria-label="${fmtDay(d.at)}: ${compact(d.total)} ${t('tokens', 'token')}, ${num(d.done)} ${t(d.done === 1 ? 'task done' : 'tasks done', 'việc xong')}">
         <rect class="hit" x="${pad.l + slot * i}" y="${pad.t}" width="${slot}" height="${H - pad.t}"/>
         <g class="grow-up" style="--i:${i};transform-origin:0 ${y(0)}px">${marks}</g>${label}</g>`;
     });
-    return html`<svg width="${W}" height="${H}" role="group" aria-label="Token mỗi ngày, 14 ngày gần nhất">
-      ${ticks.map((t) => html`<line class="grid${t ? '' : ' base'}" x1="${pad.l}" x2="${W - pad.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 8}" y="${y(t) + 4}" text-anchor="end">${two.format(t / unit)}</text>`)}
+    return html`<svg width="${W}" height="${H}" role="group" aria-label="${t('Tokens per day, last 14 days', 'Token mỗi ngày, 14 ngày gần nhất')}">
+      ${ticks.map((tk) => html`<line class="grid${tk ? '' : ' base'}" x1="${pad.l}" x2="${W - pad.r}" y1="${y(tk)}" y2="${y(tk)}"/><text class="axis" x="${pad.l - 8}" y="${y(tk) + 4}" text-anchor="end">${two(tk / unit)}</text>`)}
       ${columns}</svg>`;
   });
   el.tip = (target) => {
     const d = days[target.closest?.('[data-day]')?.dataset.day];
     if (!d) return '';
-    return html`<b>${fmtDay(d.at)}</b><span>${compact(d.total)} token, ${num(d.done)} việc xong</span>${[...PROVIDERS].reverse().filter((v) => d.tok[v]).map((v) => html`<span class="tip-row"><i style="background:${colour(v)}"></i><b>${compact(d.tok[v])}</b><span>${PROVIDER[v]}</span></span>`)}`;
+    return html`<b>${fmtDay(d.at)}</b><span>${compact(d.total)} ${t('tokens', 'token')}, ${num(d.done)} ${t(d.done === 1 ? 'task done' : 'tasks done', 'việc xong')}</span>${[...PROVIDERS].reverse().filter((v) => d.tok[v]).map((v) => html`<span class="tip-row"><i style="background:${colour(v)}"></i><b>${compact(d.tok[v])}</b><span>${PROVIDER[v]}</span></span>`)}`;
   };
 }
 
@@ -82,7 +85,7 @@ const ROW = 28;
 /** Lanes shown before the rest is folded away. */
 export const LANES = 5;
 
-const projectOf = (r) => state.workspaces.get(r.p)?.name || 'Dự án đã xoá';
+const projectOf = (r) => state.workspaces.get(r.p)?.name || t('Deleted project', 'Dự án đã xoá');
 export const modelOf = (r) => modelLabel(state.settings, r.v, r.model);
 
 /** The runs of the last `hours`, by project: those at work now first, then the one that worked last. */
@@ -122,7 +125,7 @@ export function drawTimeline(el, s, { hours, all }) {
   const groups = lanes(s, hours).slice(0, all ? undefined : LANES);
   // Now moves on by itself: every few seconds while work runs, every half minute when nothing does.
   const beat = Math.floor(s.at / (s.live.length ? 5000 : 30_000));
-  const key = JSON.stringify([hours, all, beat, s.lost, groups.map((g) => [g.name, g.mine.map((r) => [r.id, r.st, r.title])])]);
+  const key = JSON.stringify([lang(), hours, all, beat, s.lost, groups.map((g) => [g.name, g.mine.map((r) => [r.id, r.st, r.title])])]);
   redraw(el, key, () => {
     const W = el.clientWidth;
     const narrow = W < 640;
@@ -150,7 +153,7 @@ export function drawTimeline(el, s, { hours, all }) {
     el.style.height = `${y}px`;
     return html`${ticks.map((t) => html`<span class="tl-tick" style="left:${x(t)}px"></span><span class="tl-hour" style="left:${x(t)}px">${fmtClock(t)}</span>`)}${parts}
       <span class="${cls('tl-now', { off: s.lost })}" data-key="now" style="left:${W - right}px"></span><span class="tl-hour on" data-key="clock" style="left:${W - right}px">${fmtClock(s.at)}</span>
-      ${groups.length ? '' : html`<p class="tl-empty muted" data-key="none">Không có việc nào chạy trong ${hours} giờ qua.</p>`}`;
+      ${groups.length ? '' : html`<p class="tl-empty muted" data-key="none">${t(`No tasks ran in the last ${hours}h.`, `Không có việc nào chạy trong ${hours} giờ qua.`)}</p>`}`;
   });
   el.tip = (target) => {
     const id = target.closest?.('[data-run]')?.dataset.run;
@@ -170,31 +173,31 @@ function bar(r, x, { left, end, top }) {
     style="left:${from}px;top:${top}px;width:${width}px;--c:${colour(r.v)}">${sign}${r.work && width > 74 ? html`<span class="clip">${r.title}</span>` : ''}</button>`;
 }
 
-const timing = (r) => (r.e ? `${fmtClock(r.s)} đến ${fmtClock(r.e)}, ${fmtSpan(r.e - r.s)}` : `bắt đầu ${fmtClock(r.s)}, đang chạy`);
+const timing = (r) => (r.e ? t(`${fmtClock(r.s)} to ${fmtClock(r.e)}, ${fmtSpan(r.e - r.s)}`, `${fmtClock(r.s)} đến ${fmtClock(r.e)}, ${fmtSpan(r.e - r.s)}`) : t(`started ${fmtClock(r.s)}, running`, `bắt đầu ${fmtClock(r.s)}, đang chạy`));
 
 /** How a finished piece of work ended, in a line. */
 function ending(r) {
   if (!r.work || !r.e) return '';
-  if (r.st === 'fail') return r.run.failKind === 'limit' ? 'Dừng vì hết hạn mức' : 'Lỗi giữa chừng';
-  if (r.st === 'stop') return 'Bị dừng';
+  if (r.st === 'fail') return r.run.failKind === 'limit' ? t('Stopped due to quota limit', 'Dừng vì hết hạn mức') : t('Failed mid-run', 'Lỗi giữa chừng');
+  if (r.st === 'stop') return t('Stopped', 'Bị dừng');
   const d = r.task?.diffStat;
-  const lines = d?.files ? (d.added === null ? `, ${num(d.files)} tệp` : `, +${num(d.added)} −${num(d.removed)}`) : '';
+  const lines = d?.files ? (d.added === null ? `, ${num(d.files)} ${t(d.files === 1 ? 'file' : 'files', 'tệp')}` : `, +${num(d.added)} −${num(d.removed)}`) : '';
   const back = r.task?.reviews?.some((v) => v.verdict === 'fix') || ['task', 'final'].includes(r.task?.lastFix?.from);
   const passed = r.task?.verdict?.verdict === 'pass' || (r.task?.status === 'done' && r.mission?.verdict?.verdict === 'pass');
-  return `${passed ? (back ? 'Đạt sau khi sửa lại' : 'Đạt ngay lần soát đầu') : 'Đã làm xong'}${lines}`;
+  return `${passed ? (back ? t('Passed after fixes', 'Đạt sau khi sửa lại') : t('Passed on first review', 'Đạt ngay lần soát đầu')) : t('Completed', 'Đã làm xong')}${lines}`;
 }
 
 /** The provider a task was on before this run, when it had to change. */
 function movedFrom(s, r) {
   if (!r.work || r.run.attempt < 2) return '';
   const before = s.runs.filter((q) => q.work && q.run.taskId === r.run.taskId && q.s < r.s).sort((a, b) => b.s - a.s)[0];
-  return before && before.v !== r.v ? `, chuyển từ ${PROVIDER[before.v]}` : '';
+  return before && before.v !== r.v ? t(`, switched from ${PROVIDER[before.v]}`, `, chuyển từ ${PROVIDER[before.v]}`) : '';
 }
 
 export function runTip(s, r) {
   const end = ending(r);
   return html`<b>${r.title}</b><span>${projectOf(r)}</span><span class="tip-row">${glyph(r.v)}<span>${modelOf(r)}${movedFrom(s, r)}</span></span>
-    <span>${r.e ? timing(r) : `${fmtSpan(s.at - r.s)}, ${r.st === 'wait' ? `chờ bạn duyệt: ${commandOf(r.run.pendingPermission.label)}` : r.run.activity || 'đang làm việc'}`}</span>${end ? html`<span>${end}</span>` : ''}`;
+    <span>${r.e ? timing(r) : `${fmtSpan(s.at - r.s)}, ${r.st === 'wait' ? `${t('waiting for approval', 'chờ bạn duyệt')}: ${commandOf(r.run.pendingPermission.label)}` : r.run.activity || t('working', 'đang làm việc')}`}</span>${end ? html`<span>${end}</span>` : ''}`;
 }
 
 // ---------------------------------------------------------------- numbers that change in sight
@@ -203,19 +206,27 @@ const shown = new Map();
 /** Numbers on their way to a new value stop here until this many green dots are home. */
 export const flying = { n: 0 };
 
+/** Words that read the same are not written again: with every write the browser lays out the whole page. */
+function write(el, words) {
+  const text = el.firstChild;
+  if (!text || text.nodeType !== Node.TEXT_NODE || text.nextSibling) el.textContent = words;
+  else if (text.data !== String(words)) text.data = words;
+}
+
 /** Every number goes from what it was to what it is, so a change is seen. @param values  name -> [value, words] */
 export function count(root, values, { still, first }) {
+  const curLang = lang();
   for (const el of root.querySelectorAll('[data-num]')) {
     const [to, words] = values[el.dataset.num];
     const now = shown.get(el.dataset.num);
-    if (now?.el === el && now.to === to) continue;
+    if (now?.el === el && now.to === to && now.lang === curLang) continue;
     if (flying.n && now?.el === el && ['done', 'lines'].includes(el.dataset.num)) continue;
     const from = first ? 0 : (now?.at ?? to);
-    const item = { el, to, at: from };
+    const item = { el, to, at: from, lang: curLang };
     shown.set(el.dataset.num, item);
     if (still || from === to) {
       item.at = to;
-      el.textContent = words(to);
+      write(el, words(to));
       continue;
     }
     const start = performance.now();
@@ -223,10 +234,10 @@ export function count(root, values, { still, first }) {
       if (shown.get(el.dataset.num) !== item || !el.isConnected) return;
       const part = Math.min(1, Math.max(0, (t - start) / 700));
       item.at = from + (to - from) * (1 - (1 - part) ** 3);
-      el.textContent = words(part === 1 ? to : item.at);
+      write(el, words(part === 1 ? to : item.at));
       if (part < 1) requestAnimationFrame(step);
     };
-    el.textContent = words(from);
+    write(el, words(from));
     requestAnimationFrame(step);
   }
 }

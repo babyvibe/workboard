@@ -5,6 +5,7 @@
 import { cls, html, morph, raw } from './dom.js';
 import { Dots } from './dots.js';
 import { PROVIDER, PROVIDERS, num } from './format.js';
+import { t } from './i18n.js';
 import { glyph } from './icons.js';
 import { invalidate } from './store.js';
 
@@ -25,7 +26,7 @@ export function rowsOf(projects) {
   if (rows.length <= flow.most) return rows;
   const rest = rows.slice(flow.most - 1);
   const sum = (key) => rest.reduce((t, r) => t + r[key], 0);
-  return [...rows.slice(0, flow.most - 1), { id: 'more', name: `${rest.length} dự án khác`, members: rest.map((r) => r.id), rest, n: sum('n'), live: sum('live'), waits: sum('waits') }];
+  return [...rows.slice(0, flow.most - 1), { id: 'more', name: t(`${rest.length} other projects`, `${rest.length} dự án khác`), members: rest.map((r) => r.id), rest, n: sum('n'), live: sum('live'), waits: sum('waits') }];
 }
 
 /** Tasks per row of the picture and provider. */
@@ -62,21 +63,24 @@ function middle(a, b, down) {
 const line = (pts) => `M${pts.map((p) => p.map((n) => n.toFixed(1)).join(',')).join('L')}`;
 
 /** The outline of a ribbon `w` wide from a to b. */
-function outline(a, b, w, down) {
-  const h = w / 2;
+function outline(a, b, wide, down) {
+  const [h, k] = wide.map((w) => w / 2);
   if (down) {
     const m = (a.y + b.y) / 2;
-    return `M${a.x - h},${a.y}C${a.x - h},${m} ${b.x - h},${m} ${b.x - h},${b.y}L${b.x + h},${b.y}C${b.x + h},${m} ${a.x + h},${m} ${a.x + h},${a.y}Z`;
+    return `M${a.x - h},${a.y}C${a.x - h},${m} ${b.x - k},${m} ${b.x - k},${b.y}L${b.x + k},${b.y}C${b.x + k},${m} ${a.x + h},${m} ${a.x + h},${a.y}Z`;
   }
   const m = (a.x + b.x) / 2;
-  return `M${a.x},${a.y - h}C${m},${a.y - h} ${m},${b.y - h} ${b.x},${b.y - h}L${b.x},${b.y + h}C${m},${b.y + h} ${m},${a.y + h} ${a.x},${a.y + h}Z`;
+  return `M${a.x},${a.y - h}C${m},${a.y - h} ${m},${b.y - k} ${b.x},${b.y - k}L${b.x},${b.y + k}C${m},${b.y + k} ${m},${a.y + h} ${a.x},${a.y + h}Z`;
 }
 
 /** Ribbons side by side around `centre`: the middle of each. */
-function stack(list, centre) {
-  let from = centre - list.reduce((t, l) => t + l.w, 0) / 2;
-  return new Map(list.map((l) => [l, (from += l.w) - l.w / 2]));
+function stack(list, centre, part = 1) {
+  let from = centre - (part * thick(list)) / 2;
+  return new Map(list.map((l) => [l, (from += part * l.w) - (part * l.w) / 2]));
 }
+const thick = (list) => list.reduce((t, l) => t + l.w, 0);
+/** Ribbons that are thicker together than the box they come to get narrower on their way there, by this part. */
+const squeeze = (list, room) => Math.min(1, Math.max(8, room - 8) / (thick(list) || 1));
 
 /** Where every node stands inside the picture. */
 function measure(box) {
@@ -123,11 +127,12 @@ function draw(s, g) {
     const r = g.p[row.id];
     const mine = all.filter((l) => l.row === row);
     if (!r || !mine.length) continue;
-    const pos = stack(mine, down ? r.x + r.w / 2 : r.y + r.h / 2);
+    const part = squeeze(mine, down ? r.w : r.h);
+    const pos = stack(mine, down ? r.x + r.w / 2 : r.y + r.h / 2, part);
     for (const l of mine) {
       const p = down ? { x: pos.get(l), y: r.y + r.h + 4 } : { x: r.x + r.w + 4, y: pos.get(l) };
-      starts.set(l, p);
-      dock(p, l.w, l.v, 'in');
+      starts.set(l, { ...p, part });
+      dock(p, part * l.w, l.v, 'in');
     }
   }
 
@@ -143,22 +148,25 @@ function draw(s, g) {
       parts.push(html`<path class="thread" d="${line(middle(a, b, down))}"/>`);
       continue;
     }
-    const pos = stack(mine, down ? r.x + r.w / 2 : r.y + Math.min(r.h / 2, 34));
+    const part = squeeze(mine, down ? r.w : r.h);
+    // As level with its name as the ribbons are thin enough to be.
+    const pos = stack(mine, down ? r.x + r.w / 2 : r.y + Math.min(r.h / 2, Math.max(34, (part * thick(mine)) / 2 + 4)), part);
     for (const l of mine) {
       const h = atHub.get(l);
       const from = starts.get(l);
       const into = down ? { x: h, y: c.y - half } : { x: c.x - half, y: h };
       const out = down ? { x: h, y: c.y + half } : { x: c.x + half, y: h };
       const to = down ? { x: pos.get(l), y: r.y - 4 } : { x: r.x - 4, y: pos.get(l) };
-      const w = Math.max(1, l.w - (l.w > 4 ? 1.5 : 0));
+      const seen = (n) => Math.max(1, n - (n > 4 ? 1.5 : 0));
+      const w = seen(l.w);
       const key = `${l.row.id}:${v}`;
       const mark = raw(`class="${cls('ribbon', { shut: s.team[v].state !== 'ready' })}" data-link="${key}"`);
       // Straight on under the leader's circle, so no ribbon ends in the open.
       const under = down ? { x: h - w / 2, y: c.y - half, w, h: half * 2 } : { x: c.x - half, y: h - w / 2, w: half * 2, h: w };
-      parts.push(html`<path ${mark} fill="url(#in-${v})" d="${outline(from, into, w, down)}"/>
+      parts.push(html`<path ${mark} fill="url(#in-${v})" d="${outline(from, into, [seen(from.part * l.w), w], down)}"/>
         <rect ${mark} x="${under.x}" y="${under.y}" width="${under.w}" height="${under.h}" fill="${colour(v)}" fill-opacity="0.18"/>
-        <path ${mark} fill="url(#out-${v})" d="${outline(out, to, w, down)}"/>`);
-      dock(to, l.w, v, 'out');
+        <path ${mark} fill="url(#out-${v})" d="${outline(out, to, [w, seen(part * l.w)], down)}"/>`);
+      dock(to, part * l.w, v, 'out');
       paths.set(key, { ...l, pts: [...middle(from, into, down), ...middle(out, to, down)] });
     }
   }
@@ -261,12 +269,13 @@ export function flowTip(target) {
   if (link) {
     const l = drawn.paths.get(link);
     if (!l) return '';
-    const total = [...drawn.paths.values()].reduce((t, p) => t + p.n, 0) || 1;
-    return html`<b>${num(l.n)} việc</b><span>${l.row.name} giao cho ${PROVIDER[l.v]} trong 7 ngày, ${Math.round((l.n / total) * 100)}% tất cả</span>`;
+    const total = [...drawn.paths.values()].reduce((acc, p) => acc + p.n, 0) || 1;
+    const pct = Math.round((l.n / total) * 100);
+    return html`<b>${num(l.n)} ${t(l.n === 1 ? 'task' : 'tasks', 'việc')}</b><span>${t(`${l.row.name} routed to ${PROVIDER[l.v]} in 7 days, ${pct}% of total`, `${l.row.name} giao cho ${PROVIDER[l.v]} trong 7 ngày, ${pct}% tất cả`)}</span>`;
   }
   const id = target.closest?.('.fp[data-p]')?.dataset.p;
   const row = id && scene?.rows.find((r) => r.id === id);
   const mine = row ? ribbonsOf(scene).filter((l) => l.row === row && l.n) : [];
   if (!mine.length) return '';
-  return html`<b>${row.name}</b><span>${num(row.n)} việc trong 7 ngày</span>${mine.map((l) => html`<span class="tip-row">${glyph(l.v)}<b>${num(l.n)}</b><span>${PROVIDER[l.v]}</span></span>`)}`;
+  return html`<b>${row.name}</b><span>${t(`${num(row.n)} ${row.n === 1 ? 'task' : 'tasks'} in 7 days`, `${num(row.n)} việc trong 7 ngày`)}</span>${mine.map((l) => html`<span class="tip-row">${glyph(l.v)}<b>${num(l.n)}</b><span>${PROVIDER[l.v]}</span></span>`)}`;
 }

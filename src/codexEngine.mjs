@@ -123,7 +123,13 @@ export class CodexRun extends EventEmitter {
 
   async begin() {
     const s = this.spec;
-    this.app = new CodexApp({ cwd: s.cwd, env: s.env });
+    let env = s.env;
+    if (s.toolset !== 'full') {
+      const chatgpt = await import('./chatgpt.mjs');
+      const acct = chatgpt.runAs(s.account, { lean: true });
+      env = { ...(env || {}), ...chatgpt.envFor(acct, { lean: true }) };
+    }
+    this.app = new CodexApp({ cwd: s.cwd, env });
     this.app.on('notification', (method, params) => this.onNotification(method, params));
     this.app.on('stderr', (text) => {
       this.stderrTail = (this.stderrTail + text).slice(-4000);

@@ -1,14 +1,16 @@
 // The window a workflow is looked at through. It is dragged, zoomed, made to fit, told to follow what runs,
 // and arrows are drawn in it. One workflow is on screen at a time, in #wf; what stands in it comes from
 // views/workflow.js, which leaves its places here (`scene`).
+import { t } from './i18n.js';
+import { laneOf } from './lanes.js';
 import { closesLoop, follows, kin } from './layout.js';
 import { act, api, invalidate, leaderAsks, state, tasksOf, toast, ui } from './store.js';
 
 const MIN = 0.08;
 const MAX = 1.6;
 
-/** What is drawn: its size, where every node stands, and the tasks among them in the order of the chips. */
-export const scene = { id: '', shown: false, w: 1, h: 1, at: new Map(), edges: [], live: [], mission: null, groups: {} };
+/** What is drawn: its size, where every node stands, and the tasks among them in the order of the chips. A `tall` one may be rolled down. */
+export const scene = { id: '', shown: false, w: 1, h: 1, tall: false, at: new Map(), edges: [], live: [], mission: null, groups: {} };
 
 /** The window's size. Measured after every drawing; before the first one, about what it will be. */
 export const frame = { w: Math.max(320, innerWidth - (innerWidth < 1024 ? 0 : 256)), h: Math.max(320, innerHeight - 210) };
@@ -18,7 +20,7 @@ export const page = { w: innerWidth - (innerWidth < 1024 ? 0 : 256) };
 
 /** What lies over the edges of the picture: the chips and the tools on top, the box at the foot, the panel of a task on the right. */
 const EDGE = { crown: 20, side: 24, foot: 24 };
-const covered = { top: 64, left: 0, right: innerWidth < 1280 ? 0 : Infinity, foot: 72, side: 0 };
+const covered = { top: 64, left: 0, right: innerWidth < 1280 ? 0 : Infinity, foot: 72, side: 0, bar: 0 };
 /** Whether the head of a picture has room between the chips and the tools: a flow that runs down needs the height. */
 const crowned = () => covered.right - covered.left >= 340;
 
@@ -33,6 +35,8 @@ export const room = (top = crowned() ? EDGE.crown : covered.top) => ({ w: Math.m
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 export const moves = () => ui.motion && !still.matches;
+/** Whether the picture is being dragged right now. */
+export const panning = () => Boolean(drag?.going);
 
 // ---------------------------------------------------------------- how it looks from there
 
@@ -41,18 +45,31 @@ const levelAt = (k) => (k >= 0.86 ? 'near' : k >= 0.55 ? 'soft' : k >= 0.4 ? 'mi
 const grow = (k) => Math.round(Math.min(3.2, Math.max(1, 0.86 / k)) * 10) / 10;
 const n1 = (n) => Math.round(n * 10) / 10;
 
-/** The attributes of the window and of the picture in it. A redraw writes the same, so nothing jumps. */
+/**
+ * The attributes of the window. A redraw writes the same, so nothing jumps. Growing the words lays out every
+ * node anew, so that waits until the picture rests: on the way it is only a picture.
+ */
 export function windowLook(view) {
+  if (!view.going) view.read = view.k;
+  return { lod: levelAt(view.read), style: `--up:${grow(view.read)}` };
+}
+/** The dots behind it: they move by less than one of their own steps, so nothing is painted for it. */
+export function gridLook(view) {
   let step = 24 * view.k;
   while (step < 16) step *= 2;
-  return { lod: levelAt(view.k), style: `--up:${grow(view.k)};background-position:${n1(view.x)}px ${n1(view.y)}px;background-size:${n1(step)}px ${n1(step)}px` };
+  step = n1(step);
+  const off = (n) => n1(((n % step) + step) % step);
+  return `background-size:${step}px ${step}px;transform:translate(${off(view.x)}px,${off(view.y)}px)`;
 }
 export const stageLook = (view) => `width:${scene.w}px;height:${scene.h}px;transform:translate(${n1(view.x)}px,${n1(view.y)}px) scale(${Math.round(view.k * 1e4) / 1e4})`;
 
-/** Whether some of the picture is out of sight: only then the small map is worth its place. */
-export const partly = (view) => view.x < -2 || view.y < -2 || view.x + scene.w * view.k > frame.w + 2 || view.y + scene.h * view.k > frame.h + 2;
+/**
+ * Whether some of the picture is out of sight: only then the small map is worth its place. A tall picture that is
+ * seen in all its width has a bar at the side instead, like any page.
+ */
+const partly = (view) => view.x < -2 || view.x + scene.w * view.k > frame.w + 2 || (!scene.tall && (view.y < -2 || view.y + scene.h * view.k > frame.h + 2));
 /** The window on the small map, in the picture's own measures. */
-export const eye = (view) => ({ x: n1(-view.x / view.k), y: n1(-view.y / view.k), width: n1(frame.w / view.k), height: n1(frame.h / view.k) });
+const eye = (view) => ({ x: n1(-view.x / view.k), y: n1(-view.y / view.k), width: n1(frame.w / view.k), height: n1(frame.h / view.k) });
 
 let rest = 0;
 /** @param going  on the move: the picture is then moved as one piece and drawn sharp again once it rests */
@@ -60,26 +77,59 @@ function paint(going = false) {
   const el = document.getElementById('wf');
   const stage = document.getElementById('wf-stage');
   if (!el || !stage) return;
+  const view = viewOf(scene.id);
   if (going) {
     clearTimeout(rest);
-    el.classList.add('moving');
-    rest = setTimeout(() => document.getElementById('wf')?.classList.remove('moving'), 180);
+    if (!view.going) {
+      view.going = true;
+      el.classList.add('moving');
+    }
+    rest = setTimeout(() => {
+      view.going = false;
+      document.getElementById('wf')?.classList.remove('moving');
+      paint();
+    }, 180);
   }
-  const view = viewOf(scene.id);
+  // This runs for every frame of a move. What stays as it is may not be written again: the browser would lay out the whole page for it.
   const { lod, style } = windowLook(view);
   if (el.dataset.lod !== lod) el.dataset.lod = lod;
-  if (el.getAttribute('style') !== style) el.setAttribute('style', style);
-  const look = stageLook(view);
-  if (stage.getAttribute('style') !== look) stage.setAttribute('style', look);
-  const percent = document.getElementById('wf-percent');
-  if (percent) percent.textContent = `${Math.round(view.k * 100)}%`;
+  dress(el, style);
+  dress(stage, stageLook(view));
+  const grid = document.getElementById('wf-grid');
+  if (grid) dress(grid, gridLook(view));
+  const percent = document.getElementById('wf-percent')?.firstChild;
+  const zoom = `${Math.round(view.k * 100)}%`;
+  if (percent && percent.data !== zoom) percent.data = zoom;
   const mini = document.getElementById('wf-mini');
   if (mini) {
-    mini.toggleAttribute('data-off', !partly(view));
+    const off = !partly(view);
+    mini.toggleAttribute('data-off', off);
     const rect = document.getElementById('wf-eye');
-    for (const [name, value] of Object.entries(eye(view))) rect?.setAttribute(name, value);
+    if (rect && !off) for (const [name, value] of Object.entries(eye(view))) if (rect.getAttribute(name) !== String(value)) rect.setAttribute(name, value);
+  }
+  const bar = document.getElementById('wf-bar');
+  if (bar) {
+    const { all, seen: part } = rolled(view);
+    bar.toggleAttribute('data-off', part >= all);
+    dress(bar.firstElementChild, thumbLook(view));
   }
 }
+const dress = (el, style) => {
+  if (el.getAttribute('style') !== style) el.setAttribute('style', style);
+};
+/** A tall picture as a page: how high it is, how much of that is seen, how far it is rolled. */
+const rolled = (view) => ({ all: scene.h * view.k, seen: frame.h - covered.top - covered.foot - 32, at: covered.top - view.y });
+/** The same on the bar at its side: how long its handle is, how far down it stands, and what one point of its way is worth. */
+function thumb(view) {
+  const { all, seen: part, at } = rolled(view);
+  const long = Math.min(covered.bar, Math.max(28, (covered.bar * part) / all));
+  const [way, left] = [covered.bar - long, Math.max(1, all - part)];
+  return { long, y: way * Math.min(1, Math.max(0, at / left)), per: left / Math.max(1, way) };
+}
+export const thumbLook = (view) => {
+  const { long, y } = thumb(view);
+  return `height:${n1(long)}px;transform:translateY(${n1(y)}px)`;
+};
 
 // ---------------------------------------------------------------- where to look
 
@@ -89,13 +139,25 @@ function fit({ x, y, w, h }, { most = 1, least = MIN, top = covered.top } = {}) 
   const k = Math.max(least, Math.min(most, rw / w, rh / h));
   return { k, x: EDGE.side + (rw - w * k) / 2 - x * k, y: top + Math.max(0, (rh - h * k) / 2) - y * k };
 }
-/** All of it. What stands on top is level with the chips and the tools as long as it is clear of both. */
+/** Below this zoom small words are hard to read. */
+export const READ = 0.8;
+/**
+ * All of it. What stands on top is level with the chips and the tools as long as it is clear of both. A tall
+ * picture that would have to shrink too much is shown from its top instead, as wide as the window, and rolled down.
+ */
 function whole() {
   const all = { x: 0, y: 0, w: scene.w, h: scene.h };
-  if (!crowned()) return fit(all);
-  const to = fit(all, { top: EDGE.crown });
+  const place = (top) => {
+    const to = fit(all, { top });
+    if (!scene.tall || to.k >= READ || viewOf(scene.id).all) return to;
+    const { w } = room(top);
+    const k = Math.min(1, w / scene.w);
+    return { k, x: EDGE.side + (w - scene.w * k) / 2, y: top };
+  };
+  if (!crowned()) return place(covered.top);
+  const to = place(EDGE.crown);
   const clear = (b) => to.y + b.y * to.k >= covered.top - 4 || (to.x + b.x * to.k >= covered.left + 12 && to.x + (b.x + b.w) * to.k <= covered.right - 12);
-  return [...scene.at.values()].every(clear) ? to : fit(all);
+  return [...scene.at.values()].every(clear) ? to : place(covered.top);
 }
 const around = (ids) => {
   const all = ids.map((id) => scene.at.get(id)).filter(Boolean);
@@ -172,12 +234,16 @@ function zoomAt(px, py, factor, smooth = false) {
 export const zoomBy = (factor) => zoomAt(frame.w / 2, frame.h / 2, factor, true);
 export const zoomTo = (k) => zoomAt(frame.w / 2, frame.h / 2, k / viewOf(scene.id).k, true);
 
-/** All of it in the window again, and kept there. */
-export function fitAll() {
-  const view = viewOf(scene.id);
-  view.own = false;
-  view.to = '';
+/** The window goes back to where it stands by itself, and is kept there. */
+export function refit() {
+  Object.assign(viewOf(scene.id), { own: false, to: '', all: false });
   ui.follow = false;
+}
+/** The same; pressed once more, a tall picture is shown in one piece, and the next time from its top again. */
+export function fitAll() {
+  const { own: moved, all } = viewOf(scene.id);
+  refit();
+  viewOf(scene.id).all = !moved && !all;
 }
 
 /** Bring a node to the middle, large enough to read; the picture then stays where it is. */
@@ -215,7 +281,8 @@ function standsFor(id) {
   if (!mission) return '';
   const asks = leaderAsks(mission);
   if (scene.mission === mission.id) return asks ? nodeOf(asks) : mission.status === 'review' ? 'end' : 'start';
-  return [mission.id, `fold-${mission.threadId}`, `line-${mission.threadId}`, 'fold-loose', 'line-loose'].find((x) => scene.at.has(x)) || '';
+  const thread = mission.threadId;
+  return [mission.id, `more-${laneOf(mission)}-${thread}`, `fold-${thread}`, `line-${thread}`, 'fold-loose', 'line-loose'].find((x) => scene.at.has(x)) || '';
 }
 
 /** The same where the workflow is a tree down the page: the page goes there. */
@@ -286,6 +353,7 @@ export function settle() {
   const [w, h] = [el.clientWidth, el.clientHeight];
   covered.foot = document.getElementById('wf-foot')?.offsetHeight || EDGE.foot;
   covered.side = document.querySelector('#drawer.over:not([data-leaving])')?.offsetWidth || 0;
+  covered.bar = document.getElementById('wf-bar')?.clientHeight || 0;
   const had = crowned();
   const bar = el.querySelector('.wf-top');
   const [chips, tools] = bar.children;
@@ -318,7 +386,41 @@ export function settle() {
   }
   paint();
   lightUp();
+  runDots();
   if (link?.going) showLink();
+}
+
+// ---------------------------------------------------------------- light on its way along the arrows
+
+/** For a path: where a dot is on its way along it, as steps the browser moves it through without the page's help. */
+const ways = new Map();
+function wayOf(d) {
+  if (ways.has(d)) return ways.get(d);
+  if (ways.size > 400) ways.clear();
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', d);
+  const long = path.getTotalLength();
+  const n = Math.max(2, Math.ceil(long / 5));
+  const at = Array.from({ length: n + 1 }, (_, i) => path.getPointAtLength((long * i) / n));
+  // On a straight stretch the ends are enough.
+  const bends = (i) => Math.abs((at[i].x - at[i - 1].x) * (at[i + 1].y - at[i].y) - (at[i].y - at[i - 1].y) * (at[i + 1].x - at[i].x)) > 0.01;
+  const steps = at.map((p, i) => (i && i < n && !bends(i) ? null : { offset: i / n, transform: `translate(${n1(p.x)}px,${n1(p.y)}px)` })).filter(Boolean);
+  const way = { steps, long };
+  ways.set(d, way);
+  return way;
+}
+const onWay = new WeakMap();
+/** Dots that are new, or whose arrow goes another way now, set off. */
+function runDots() {
+  for (const el of document.querySelectorAll('#wf-stage .wf-dot')) {
+    const { d, part } = el.dataset;
+    if (onWay.get(el) === d) continue;
+    onWay.set(el, d);
+    for (const old of el.getAnimations()) old.cancel();
+    const { steps, long } = wayOf(d);
+    const duration = Math.max(900, (long / 72) * 1000);
+    el.animate(steps, { duration, iterations: Infinity, delay: -duration * Number(part) });
+  }
 }
 
 // ---------------------------------------------------------------- what belongs together with what is pointed at
@@ -327,20 +429,21 @@ let over = null;
 let flash = null;
 let fading = 0;
 let wait = 0;
+/** Some nodes are marked as belonging together. */
+let lit = false;
 function lightUp() {
   const stage = document.getElementById('wf-stage');
   if (!stage) return;
   const id = over && scene.at.has(over) ? over : null;
   const near = id && scene.mission && scene.edges.length > 3 ? kin([...scene.at.keys()], scene.edges, id) : null;
   stage.classList.toggle('lit', Boolean(near));
-  if (near || stage.dataset.lit) {
+  if (near || lit) {
     for (const el of stage.querySelectorAll('[data-node]')) el.classList.toggle('kin', Boolean(near?.has(el.dataset.node)));
     for (const el of stage.querySelectorAll('[data-link]')) {
       const [from, to] = el.dataset.link.split('>');
       el.classList.toggle('kin', Boolean(near?.has(from) && near.has(to)));
     }
-    if (near) stage.dataset.lit = '1';
-    else delete stage.dataset.lit;
+    lit = Boolean(near);
   }
   for (const el of stage.querySelectorAll('.flash')) if (el.dataset.node !== flash) el.classList.remove('flash');
   if (flash) stage.querySelector(`[data-node="${CSS.escape(flash)}"]`)?.classList.add('flash');
@@ -418,7 +521,7 @@ function letGo() {
   swallow = true;
   setTimeout(() => (swallow = false), 60);
   if (to) setDeps(to, [...(state.tasks.get(to).deps || []), from], from);
-  else if (document.elementFromPoint(end.clientX, end.clientY)?.closest('#wf-stage [data-node]')) toast('Chỉ nối được sang việc chưa chạy và chưa chờ việc này, và không tạo vòng lặp.', 'info');
+  else if (document.elementFromPoint(end.clientX, end.clientY)?.closest('#wf-stage [data-node]')) toast(t('Can only connect to a waiting task that does not already depend on this one or create a cycle.', 'Chỉ nối được sang việc chưa chạy và chưa chờ việc này, và không tạo vòng lặp.'), 'info');
   // Let go over nothing: a new task belongs there.
   else setTimeout(() => stage?.querySelector(`[data-node="${CSS.escape(from)}"] .port`)?.click(), 80);
 }
@@ -432,12 +535,12 @@ export const setDeps = (id, deps, added = null) =>
     const before = state.tasks.get(id);
     const after = await api('PATCH', `/api/tasks/${id}`, { deps });
     state.tasks.set(id, after);
-    const name = (t) => `«${state.tasks.get(t)?.title || ''}»`;
-    if (added) toast(`${name(id)} giờ chờ ${name(added)}.`, 'ok');
+    const name = (tid) => `«${state.tasks.get(tid)?.title || ''}»`;
+    if (added) toast(t(`${name(id)} now waits for ${name(added)}.`, `${name(id)} giờ chờ ${name(added)}.`), 'ok');
     else {
       const gone = (before.deps || []).find((d) => !deps.includes(d));
-      if (after.deps?.includes(gone)) toast(`Hai việc này cùng sửa một tệp nên vẫn phải chạy lần lượt. Muốn chạy song song thì sửa danh sách tệp của một trong hai việc.`, 'warn');
-      else toast(`${name(id)} không chờ ${name(gone)} nữa.`, 'ok');
+      if (after.deps?.includes(gone)) toast(t('These two tasks edit the same file, so they must run in order. Edit either task’s file list to run them in parallel.', 'Hai việc này cùng sửa một tệp nên vẫn phải chạy lần lượt. Muốn chạy song song thì sửa danh sách tệp của một trong hai việc.'), 'warn');
+      else toast(t(`${name(id)} no longer waits for ${name(gone)}.`, `${name(id)} không chờ ${name(gone)} nữa.`), 'ok');
     }
   });
 
@@ -453,6 +556,22 @@ const inWindow = (event) => event.target.closest?.('#wf') && !event.target.close
 
 function grab(event) {
   if (!event.target.closest?.('#wf')) return;
+  const bar = event.target.closest('#wf-bar');
+  if (bar) {
+    // Beside its handle a press takes the middle of it there at once.
+    if (event.target === bar) {
+      const view = own();
+      halt();
+      const { long, per } = thumb(view);
+      const to = { ...view, y: covered.top - (event.clientY - bar.getBoundingClientRect().top - long / 2) * per };
+      Object.assign(view, within({ x: view.x, y: covered.top }, to));
+      paint(true);
+    }
+    drag = { bar: thumb(viewOf(scene.id)).per, y: event.clientY, vy: viewOf(scene.id).y };
+    bar.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    return;
+  }
   if (event.target.closest('#wf-mini')) {
     drag = { mini: true };
     fromMini(event);
@@ -481,6 +600,12 @@ function grab(event) {
 function moveHand(event) {
   if (link) return pull(event);
   if (drag?.mini) return fromMini(event);
+  if (drag?.bar) {
+    const view = own();
+    halt();
+    Object.assign(view, within({ x: view.x, y: covered.top }, { ...view, y: drag.vy - (event.clientY - drag.y) * drag.bar }));
+    return paint(true);
+  }
   if (fingers.has(event.pointerId)) fingers.set(event.pointerId, [event.clientX, event.clientY]);
   if (pinch && fingers.size === 2) {
     const [a, b] = [...fingers.values()];
@@ -495,9 +620,10 @@ function moveHand(event) {
   if (!drag.going) {
     if (Math.hypot(dx, dy) < 5) return undefined;
     drag.going = true;
-    const el = document.getElementById('wf');
-    el?.setPointerCapture(drag.id);
-    el?.classList.add('panning');
+    // The closed hand belongs to an element with nothing in it: on the window itself every node would take it over.
+    const grid = document.getElementById('wf-grid');
+    grid?.setPointerCapture(drag.id);
+    grid?.classList.add('panning');
     closePop();
   }
   const view = own();
@@ -512,7 +638,7 @@ function release(event) {
   fingers.delete(event.pointerId);
   if (fingers.size < 2) pinch = null;
   if (drag?.going) {
-    document.getElementById('wf')?.classList.remove('panning');
+    document.getElementById('wf-grid')?.classList.remove('panning');
     // The click that ends a drag means nothing.
     swallow = true;
     setTimeout(() => (swallow = false), 60);
@@ -539,11 +665,27 @@ function closePop() {
   invalidate();
 }
 
+/**
+ * How far the wheel may roll the picture one way: one that is larger than the window up to its edges, like any
+ * page; a smaller one as far as some of it stays in sight. Whatever is further out already stays where it is.
+ */
+function until(now, to, long, from, end) {
+  const [low, high] = long > end - from ? [end - long, from] : [from + 80 - long, end - 80];
+  return Math.min(Math.max(high, now), Math.max(Math.min(low, now), to));
+}
+const within = (at, { k, x, y }) => ({
+  k,
+  x: until(at.x, x, scene.w * k, EDGE.side, frame.w - EDGE.side),
+  y: until(at.y, y, scene.h * k, covered.top, frame.h - covered.foot - 32),
+});
+
 /** A wheel turns in steps of 120; two fingers on a pad move in any amount, and sideways too. */
 let pad = 0;
+/** The wheel rolls the picture up and down like any page, and zooms with Ctrl. */
 function roll(event) {
   if (!inWindow(event)) return;
   event.preventDefault();
+  const to = goal;
   halt();
   closePop();
   const box = document.getElementById('wf').getBoundingClientRect();
@@ -555,15 +697,13 @@ function roll(event) {
   const turn = event.wheelDeltaY || 0;
   const wheel = event.deltaMode === 1 || (!event.deltaX && turn && turn % 120 === 0);
   const now = performance.now();
-  if (!wheel || now - pad < 300) {
-    pad = now;
-    const view = own();
-    view.x -= event.shiftKey ? event.deltaY : event.deltaX;
-    view.y -= event.shiftKey ? 0 : event.deltaY;
-    paint(true);
-    return;
-  }
-  zoomAt(px, py, Math.exp(-Math.sign(event.deltaY) * Math.min(240, Math.abs(event.deltaY)) * 0.0016), true);
+  if (!wheel) pad = now;
+  const view = own();
+  const line = event.deltaMode === 1 ? 40 : 1;
+  const [dx, dy] = event.shiftKey && !event.deltaX ? [event.deltaY, 0] : [event.deltaX, event.deltaY];
+  const from = to || view;
+  // A step of a wheel is a long way: it is gone smoothly, and further steps add to it.
+  moveTo(within(from, { k: view.k, x: from.x - dx * line, y: from.y - dy * line }), { ms: 160, now: !wheel || now - pad < 300 });
 }
 
 const PAN = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] };
@@ -573,6 +713,13 @@ function keys(event) {
   if (by) {
     const view = own();
     moveTo({ k: view.k, x: view.x + by[0], y: view.y + by[1] }, { ms: 120 });
+  } else if (event.key === 'PageDown' || event.key === 'PageUp') {
+    const from = goal || own();
+    own();
+    moveTo(within(from, { k: from.k, x: from.x, y: from.y + (event.key === 'PageUp' ? 0.8 : -0.8) * frame.h }), { ms: 260 });
+  } else if (event.key === 'Home' || event.key === 'End') {
+    const view = own();
+    moveTo(within({ x: view.x, y: covered.top }, { k: view.k, x: view.x, y: event.key === 'Home' ? 1e9 : -1e9 }), { ms: 260 });
   } else if (event.key === '+' || event.key === '=') zoomBy(1.25);
   else if (event.key === '-') zoomBy(1 / 1.25);
   else if (event.key === '0') zoomTo(1);

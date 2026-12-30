@@ -2,8 +2,9 @@
 // asks which project; under a project's picture it asks which line of work; under a line's it adds the
 // next request to it. Beside the lists of these pages it stands open.
 import { cls, esc, html, raw } from '../dom.js';
-import { PROVIDERS, REVIEW, TIER, TIERS, assignLabel, seatLabel, short } from '../format.js';
+import { PRESET, PROVIDERS, REVIEW, TIER, TIERS, assignLabel, seatLabel, short } from '../format.js';
 import { icon } from '../icons.js';
+import { t } from '../i18n.js';
 import { missionHash, missionsOfThread, state, threadActivity, threadsOf, ui, workspaces } from '../store.js';
 import { teamNotice } from './accounts.js';
 import { assignPair, attachBar, attachButton, button, checkbox, menu, option, segmented, select, submit } from './parts.js';
@@ -30,35 +31,43 @@ const roles = () => Object.entries(state.roles).map(([value, r]) => ({ value, la
 /** How many of the options differ from what the settings say. */
 function changed(c, canStack) {
   const mine = c.mode === 'plan' ? [c.leader, !c.autoStart, c.each] : [c.tier !== 'medium', c.role !== 'build', c.assign !== 'auto'];
-  return [...mine, c.review, c.toolset, canStack && c.stack].filter(Boolean).length;
+  return [...mine, c.preset, c.review, c.toolset, canStack && c.stack].filter(Boolean).length;
 }
+
+const presetChoices = () => [
+  ['', t('Use defaults', 'Theo cài đặt')],
+  ['economy', PRESET.economy.label, PRESET.economy.hint],
+  ['balanced', PRESET.balanced.label, PRESET.balanced.hint],
+  ['thorough', PRESET.thorough.label, PRESET.thorough.hint],
+];
 
 function options(thread, canStack) {
   const c = ui.composer;
   const reviewDefault = thread?.review || state.settings.run.review;
   const leaderDefault = thread && thread.leaderAssign !== 'auto' ? assignLabel(state.settings, thread.leaderAssign) : seatLeader();
-  const toolsDefault = { full: 'Đầy đủ', lean: 'Gọn' }[state.settings.run.toolset] || 'Tự động';
+  const toolsDefault = { full: t('Full', 'Đầy đủ'), lean: t('Lean', 'Gọn') }[state.settings.run.toolset] || t('Auto', 'Tự động');
   const change = 'composer-opt';
   const field = (label, control, hint) => html`<div class="field"><span>${label}</span>${control}${hint ? html`<small>${hint}</small>` : ''}</div>`;
   return html`<div class="composer-options" data-key="options">
+    ${field(t('Preset', 'Chế độ'), segmented(presetChoices(), c.preset || '', 'composer-preset', {}, { small: true }), c.preset ? PRESET[c.preset]?.hint || '' : t('Keep toolset, review level, and token budget from Settings.', 'Giữ nguyên bộ công cụ, mức soát và giới hạn token theo Cài đặt.'))}
     ${c.mode === 'plan'
-      ? field('Trưởng nhóm', assignPair(c.leader, { change: 'composer-leader', first: 'Theo cài đặt', firstValue: '', effortFirst: 'Suy nghĩ mặc định' }), `Lập kế hoạch và soát kết quả. Theo cài đặt là ${leaderDefault || 'model trưởng nhóm của bên nhận việc'}.`)
-      : html`${field('Độ khó', select('tier', TIERS.map((value) => ({ value, label: TIER[value] })), c.tier, { change, klass: 'wide', label: 'Độ khó' }), 'Quyết định model nào nhận việc này.')}
-          ${field('Loại việc', select('role', roles(), c.role, { change, klass: 'wide', label: 'Loại việc' }), state.roles[c.role]?.readOnly ? 'Chỉ đọc và trả lời, không sửa tệp.' : '')}
-          ${field('Người làm', assignPair(c.assign, { change: 'composer-assign', first: 'Tự động', effortFirst: 'Suy nghĩ mặc định' }), 'Tự động là theo độ khó và cách điều phối đang chọn.')}`}
-    ${field('Soát lại', select('review', reviewOptions(`Theo cài đặt (${REVIEW[reviewDefault].short.toLowerCase()})`), c.review, { change, klass: 'wide', label: 'Soát lại' }), REVIEW[c.review || reviewDefault].hint)}
+      ? field(t('Leader', 'Trưởng nhóm'), assignPair(c.leader, { change: 'composer-leader', first: t('Use defaults', 'Theo cài đặt'), firstValue: '', effortFirst: t('Default effort', 'Suy nghĩ mặc định') }), t(`Plans the work and reviews results. Default is ${leaderDefault || 'the assigned provider’s leader model'}.`, `Lập kế hoạch và soát kết quả. Theo cài đặt là ${leaderDefault || 'model trưởng nhóm của bên nhận việc'}.`))
+      : html`${field(t('Difficulty', 'Độ khó'), select('tier', TIERS.map((value) => ({ value, label: TIER[value] })), c.tier, { change, klass: 'wide', label: t('Difficulty', 'Độ khó') }), t('Determines which model handles this task.', 'Quyết định model nào nhận việc này.'))}
+          ${field(t('Task type', 'Loại việc'), select('role', roles(), c.role, { change, klass: 'wide', label: t('Task type', 'Loại việc') }), state.roles[c.role]?.readOnly ? t('Read-only: answers without editing files.', 'Chỉ đọc và trả lời, không sửa tệp.') : '')}
+          ${field(t('Assignee', 'Người làm'), assignPair(c.assign, { change: 'composer-assign', first: t('Auto', 'Tự động'), effortFirst: t('Default effort', 'Suy nghĩ mặc định') }), t('Auto picks based on difficulty and the active routing mode.', 'Tự động là theo độ khó và cách điều phối đang chọn.'))}`}
+    ${field(t('Review', 'Soát lại'), select('review', reviewOptions(t(`Use defaults (${REVIEW[reviewDefault].short.toLowerCase()})`, `Theo cài đặt (${REVIEW[reviewDefault].short.toLowerCase()})`)), c.review, { change, klass: 'wide', label: t('Review', 'Soát lại') }), REVIEW[c.review || reviewDefault].hint)}
     ${field(
-      'Công cụ',
-      select('toolset', [{ value: '', label: `Theo cài đặt (${toolsDefault.toLowerCase()})` }, { value: 'lean', label: 'Gọn' }, { value: 'full', label: 'Đầy đủ' }], c.toolset, { change, klass: 'wide', label: 'Công cụ' }),
-      'Đầy đủ thì agent có cả MCP, skill và plugin của bạn, mỗi bước tốn gấp 3 đến 4 lần token.',
+      t('Tools', 'Công cụ'),
+      select('toolset', [{ value: '', label: t(`Use defaults (${toolsDefault.toLowerCase()})`, `Theo cài đặt (${toolsDefault.toLowerCase()})`) }, { value: 'lean', label: t('Lean', 'Gọn') }, { value: 'full', label: t('Full', 'Đầy đủ') }], c.toolset, { change, klass: 'wide', label: t('Tools', 'Công cụ') }),
+      t('Full gives agents access to your MCP servers, skills, and plugins, using 3–4× more tokens per step.', 'Đầy đủ thì agent có cả MCP, skill và plugin của bạn, mỗi bước tốn gấp 3 đến 4 lần token.'),
     )}
     ${c.mode === 'plan' || canStack
       ? html`<div class="composer-checks">
           ${c.mode === 'plan'
-            ? html`${checkbox('autoStart', 'Chạy ngay khi có kế hoạch', 'Bỏ chọn thì kế hoạch chờ bạn xem rồi mới chạy.', c.autoStart, { change })}
-                ${checkbox('each', 'Tôi duyệt từng việc', 'Mỗi việc sửa mã dừng lại chờ bạn duyệt trước khi việc sau chạy.', c.each, { change })}`
+            ? html`${checkbox('autoStart', t('Start as soon as planned', 'Chạy ngay khi có kế hoạch'), t('Uncheck to review the plan before running.', 'Bỏ chọn thì kế hoạch chờ bạn xem rồi mới chạy.'), c.autoStart, { change })}
+                ${checkbox('each', t('Approve each task', 'Tôi duyệt từng việc'), t('Each edit task pauses for your approval before the next one runs.', 'Mỗi việc sửa mã dừng lại chờ bạn duyệt trước khi việc sau chạy.'), c.each, { change })}`
             : ''}
-          ${canStack ? checkbox('stack', 'Nhánh riêng cho luồng', 'Các yêu cầu trong luồng nối nhau trên một nhánh. Nhánh của bạn chỉ đổi khi bạn gộp cả luồng.', c.stack, { change }) : ''}
+          ${canStack ? checkbox('stack', t('Dedicated branch for line', 'Nhánh riêng cho luồng'), t('Missions in this line stack onto one branch. Your branch changes only when you merge the line.', 'Các yêu cầu trong luồng nối nhau trên một nhánh. Nhánh của bạn chỉ đổi khi bạn gộp cả luồng.'), c.stack, { change }) : ''}
         </div>`
       : ''}
   </div>`;
@@ -68,10 +77,10 @@ const templatesMenu = (up = false) => {
   const templates = state.settings.templates || [];
   return menu(
     'template',
-    html`${icon('doc')}<span class="opt-word">Mẫu</span>`,
-    () => html`${templates.length ? templates.map((t) => option(t.name, 'use-template', { data: { template: t.id }, hint: short(t.text.replace(/\s+/g, ' '), 90) })) : html`<p class="pop-note">Yêu cầu hay lặp lại có thể lưu thành mẫu để dùng lại.</p>`}
-      <hr />${option('Lưu ô này thành mẫu, quản lý mẫu', 'manage-templates', { iconName: 'edit' })}`,
-    { kind: 'btn ghost small', klass: cls('left template-pop', { up }), title: 'Mẫu yêu cầu' },
+    html`${icon('doc')}<span class="opt-word">${t('Templates', 'Mẫu')}</span>`,
+    () => html`${templates.length ? templates.map((tpl) => option(tpl.name, 'use-template', { data: { template: tpl.id }, hint: short(tpl.text.replace(/\s+/g, ' '), 90) })) : html`<p class="pop-note">${t('Save recurring requests as templates to reuse them.', 'Yêu cầu hay lặp lại có thể lưu thành mẫu để dùng lại.')}</p>`}
+      <hr />${option(t('Save draft as template, manage templates', 'Lưu ô này thành mẫu, quản lý mẫu'), 'manage-templates', { iconName: 'edit' })}`,
+    { kind: 'btn ghost small', klass: cls('left template-pop', { up }), title: t('Request templates', 'Mẫu yêu cầu') },
   );
 };
 
@@ -79,14 +88,17 @@ const templatesMenu = (up = false) => {
 function unmergedHint(thread) {
   const last = missionsOfThread(thread.id).find((m) => m.worktree && !m.worktree.removed && !m.worktree.parked && ['review', 'attention', 'paused', 'running'].includes(m.status));
   if (!last) return '';
-  return html`<p class="composer-hint small">${icon('info')}<span><a class="link" href="${missionHash(last)}">${short(last.title, 60)}</a> chưa ${thread.stack ? 'nhận vào luồng' : 'gộp'}, nên việc giao ở đây chưa thấy kết quả đó. Muốn làm tiếp trên kết quả ấy thì mở nhiệm vụ và nhắn ở ô cuối trang.</span></p>`;
+  return html`<p class="composer-hint small">${icon('info')}<span><a class="link" href="${missionHash(last)}">${short(last.title, 60)}</a> ${t(
+    `has not been ${thread.stack ? 'accepted into this line' : 'merged'} yet, so new work here will not see those changes. To build on them, open that mission and reply at the bottom.`,
+    `chưa ${thread.stack ? 'nhận vào luồng' : 'gộp'}, nên việc giao ở đây chưa thấy kết quả đó. Muốn làm tiếp trên kết quả ấy thì mở nhiệm vụ và nhắn ở ô cuối trang.`,
+  )}</span></p>`;
 }
 
-const MODES = [
-  ['plan', 'Nhiều việc', 'Trưởng nhóm đọc dự án, chia thành nhiều việc rồi giao từng việc theo độ khó'],
-  ['single', 'Một việc', 'Giao thẳng cho một agent, không lập kế hoạch'],
+const modes = () => [
+  ['plan', t('Multi-task', 'Nhiều việc'), t('Leader reads the project, splits into tasks, and assigns each by difficulty', 'Trưởng nhóm đọc dự án, chia thành nhiều việc rồi giao từng việc theo độ khó')],
+  ['single', t('Single task', 'Một việc'), t('Assign directly to one agent without planning', 'Giao thẳng cho một agent, không lập kế hoạch')],
 ];
-const optionsButton = (count) => button(count ? `Tuỳ chọn (${count})` : 'Tuỳ chọn', 'toggle-composer', { kind: `ghost small opts-btn${ui.composerOpen ? ' on' : ''}`, iconName: 'settings', key: 'options-button', title: 'Tuỳ chọn cho lần giao này' });
+const optionsButton = (count) => button(count ? t(`Options (${count})`, `Tuỳ chọn (${count})`) : t('Options', 'Tuỳ chọn'), 'toggle-composer', { kind: `ghost small opts-btn${ui.composerOpen ? ' on' : ''}`, iconName: 'settings', key: 'options-button', title: t('Options for this request', 'Tuỳ chọn cho lần giao này') });
 /** A new line of work may have a branch of its own where the project keeps results on branches. */
 const mayStack = (project) => project.settings?.isolation === 'worktree' && Boolean(project.repo?.isGit && project.repo?.hasCommits);
 
@@ -95,11 +107,11 @@ export function composer(project, thread) {
   const box = `composer:${project.id}:${thread?.id || 'new'}`;
   const canStack = !thread && mayStack(project);
   return html`${teamNotice()}<form class="card composer" data-key="${box}" data-submit="create-mission" data-workspace="${project.id}" data-thread="${thread?.id || ''}" data-attach="${box}">
-    <textarea class="composer-text" name="goal" rows="2" data-draft data-input="keep-draft" data-keydown="composer-key" aria-label="Việc cần giao" placeholder="${thread ? 'Giao việc tiếp trong luồng này. Đội đã biết ghi nhớ và các nhiệm vụ trước của luồng.' : 'Giao việc cho đội. Ví dụ: thêm trang đổi mật khẩu, có kiểm tra độ mạnh và test.'}">${ui.drafts.get(box) || ''}</textarea>
+    <textarea class="composer-text" name="goal" rows="2" data-draft data-input="keep-draft" data-keydown="composer-key" aria-label="${t('Task to assign', 'Việc cần giao')}" placeholder="${thread ? t('Assign follow-up work in this line. The team already knows the line memory and prior missions.', 'Giao việc tiếp trong luồng này. Đội đã biết ghi nhớ và các nhiệm vụ trước của luồng.') : t('Assign work to the team. E.g., add a change-password page with strength validation and tests.', 'Giao việc cho đội. Ví dụ: thêm trang đổi mật khẩu, có kiểm tra độ mạnh và test.')}">${ui.drafts.get(box) || ''}</textarea>
     ${attachBar(box)}
     <div class="composer-bar">
-      ${attachButton(box)}${templatesMenu()}${segmented(MODES, c.mode, 'composer-mode')}<span class="grow"></span>
-      ${optionsButton(changed(c, canStack))}${submit('Giao việc', { iconName: 'send', busyKey: 'create-mission' })}
+      ${attachButton(box)}${templatesMenu()}${segmented(modes(), c.mode, 'composer-mode')}<span class="grow"></span>
+      ${optionsButton(changed(c, canStack))}${submit(t('Assign', 'Giao việc'), { iconName: 'send', busyKey: 'create-mission' })}
     </div>
     ${ui.composerOpen ? options(thread, canStack) : ''}
     ${thread ? unmergedHint(thread) : ''}
@@ -148,24 +160,24 @@ export function giveBox(at = null) {
   const where = (open) => {
     if (at?.thread) return '';
     if (at) {
-      const lines = threadsOf(project.id).filter((t) => !t.archived);
+      const lines = threadsOf(project.id).filter((x) => !x.archived);
       if (!lines.length) return '';
-      return pick(open, 'give-line', 'layers', thread ? thread.title : 'Luồng mới', 'Giao vào luồng việc nào', () => html`${option('Luồng mới', 'give-line', { iconName: 'plus', data: { thread: '' }, on: !thread, hint: 'Việc không nối tiếp luồng nào đang có' })}<hr />${lines.map((t) => option(t.title, 'give-line', { iconName: 'layers', data: { thread: t.id }, on: t.id === thread?.id }))}`);
+      return pick(open, 'give-line', 'layers', thread ? thread.title : t('New line', 'Luồng mới'), t('Which line of work to assign to', 'Giao vào luồng việc nào'), () => html`${option(t('New line', 'Luồng mới'), 'give-line', { iconName: 'plus', data: { thread: '' }, on: !thread, hint: t('Work not continuing any existing line', 'Việc không nối tiếp luồng nào đang có') })}<hr />${lines.map((x) => option(x.title, 'give-line', { iconName: 'layers', data: { thread: x.id }, on: x.id === thread?.id }))}`);
     }
     const all = workspaces();
     if (all.length < 2) return html`<span class="give-only">${icon('folder')}<span class="clip">${project.name}</span></span>`;
-    return pick(open, 'give-project', 'folder', project.name, 'Giao cho dự án nào', () => all.map((w) => option(w.name, 'give-project', { iconName: 'folder', data: { workspace: w.id }, on: w.id === project.id })));
+    return pick(open, 'give-project', 'folder', project.name, t('Which project to assign to', 'Giao cho dự án nào'), () => all.map((w) => option(w.name, 'give-project', { iconName: 'folder', data: { workspace: w.id }, on: w.id === project.id })));
   };
   return foldBox({
     box,
     up,
     submitTo: 'create-mission',
     data: { workspace: project.id, thread: thread?.id || '' },
-    label: 'Việc cần giao',
-    placeholder: thread ? 'Giao việc tiếp trong luồng này. Đội đã biết ghi nhớ và các nhiệm vụ trước.' : 'Giao việc cho đội. Ví dụ: thêm trang đổi mật khẩu, có test.',
+    label: t('Task to assign', 'Việc cần giao'),
+    placeholder: thread ? t('Assign follow-up work in this line. The team already knows the line memory and prior missions.', 'Giao việc tiếp trong luồng này. Đội đã biết ghi nhớ và các nhiệm vụ trước.') : t('Assign work to the team. E.g., add a change-password page with tests.', 'Giao việc cho đội. Ví dụ: thêm trang đổi mật khẩu, có test.'),
     left: (open) => html`${open ? html`${attachButton(box)}${templatesMenu(up)}` : ''}${where(open)}`,
-    right: html`${segmented(MODES, c.mode, 'composer-mode')}${optionsButton(changed(c, canStack))}`,
-    send: submit('Giao việc', { kind: 'primary give-send', iconName: 'send', busyKey: 'create-mission', key: 'send' }),
+    right: html`${segmented(modes(), c.mode, 'composer-mode')}${optionsButton(changed(c, canStack))}`,
+    send: submit(t('Assign', 'Giao việc'), { kind: 'primary give-send', iconName: 'send', busyKey: 'create-mission', key: 'send' }),
     below: html`${thread ? unmergedHint(thread) : ''}${ui.composerOpen ? options(thread, canStack) : ''}`,
   });
 }

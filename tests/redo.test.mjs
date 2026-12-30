@@ -143,6 +143,54 @@ test('a result that was committed stays, and the next go is told about it', asyn
   assert.match(asked, /its edits are still in the project: kept\.txt/, 'the leader plans with it in mind');
 });
 
+test('what the user committed with git themselves stays as well: only what is still open is taken out', async () => {
+  const workspace = await workspaceFor('by-hand');
+  const mission = await single(workspace, 'Viết tính năng [[write:kept.txt|k]] [[once:write:open.txt|x]]');
+  await ctx.until(missionIs(mission.id, 'done'), 'the first hand-over');
+  git(workspace.repo, 'add', 'kept.txt');
+  git(workspace.repo, 'commit', '-qm', 'by hand');
+
+  await redo(mission.id, { scope: 'all' });
+  assert.deepEqual(['kept.txt', 'open.txt'].map((f) => has(workspace.repo, f)), [true, false], 'the committed file never leaves the folder');
+  const snap = await ctx.until((s) => (missionOf(s, mission.id).status === 'done' && missionOf(s, mission.id).worktree?.delivered ? s : null), 'the mission to be done again');
+  const notes = texts(missionOf(snap, mission.id), 'note').join('\n');
+  assert.match(notes, /Đã gỡ kết quả lần trước \(1 tệp\)/);
+  assert.match(notes, /1 tệp của lần trước đã được commit nên vẫn còn trong dự án/);
+  assert.equal(git(workspace.repo, 'status', '--porcelain'), '');
+  assertClean(workspace.repo);
+});
+
+test('a hand-over that was committed before the next one came is not taken out with it', async () => {
+  const workspace = await workspaceFor('between');
+  const mission = await single(workspace, 'Viết tính năng [[once:write:first.txt|một]]');
+  await ctx.until(missionIs(mission.id, 'done'), 'the first hand-over');
+  git(workspace.repo, 'add', '-A');
+  git(workspace.repo, 'commit', '-qm', 'the first');
+  await ctx.api('POST', `/api/missions/${mission.id}/followup`, { text: 'Thêm nữa [[once:write:first.txt|một, sửa]] [[write:second.txt|hai]]' });
+  const snap = await ctx.until((s) => (missionOf(s, mission.id).worktree?.delivered?.count === 2 ? s : null), 'the second hand-over');
+  const { past, committed, all } = missionOf(snap, mission.id).worktree.delivered;
+  assert.deepEqual([past, committed, [...all].sort()], [[], ['first.txt'], ['first.txt', 'second.txt']]);
+  assert.equal(read(workspace.repo, 'first.txt'), 'một, sửa');
+
+  await ctx.api('POST', `/api/missions/${mission.id}/discard`);
+  assert.equal(read(workspace.repo, 'first.txt'), 'một', 'back to what the user had committed, not further');
+  assert.equal(has(workspace.repo, 'second.txt'), false);
+  assert.equal(git(workspace.repo, 'status', '--porcelain'), '');
+});
+
+test('a result the user has thrown away with git is no reason to refuse', async () => {
+  const workspace = await workspaceFor('thrown-away');
+  const mission = await single(workspace, 'Viết tính năng [[write:package.json|{}]] [[write:gone.txt|g]]');
+  await ctx.until(missionIs(mission.id, 'done'), 'the first hand-over');
+  git(workspace.repo, 'checkout', '--', 'package.json');
+  fs.rmSync(path.join(workspace.repo, 'gone.txt'));
+
+  await redo(mission.id, { scope: 'all' });
+  const snap = await ctx.until((s) => (missionOf(s, mission.id).status === 'done' && missionOf(s, mission.id).worktree?.delivered ? s : null), 'the mission to be done again');
+  assert.doesNotMatch(texts(missionOf(snap, mission.id), 'note').join('\n'), /đã được commit|Đã gỡ/, 'nothing was left to take out');
+  assert.deepEqual([read(workspace.repo, 'package.json'), read(workspace.repo, 'gone.txt')], ['{}', 'g']);
+});
+
 test('a new plan while the first is still being written: the planner is stopped, and the new words count', async () => {
   const workspace = await workspaceFor('replan');
   const mission = await ctx.api('POST', '/api/missions', { workspaceId: workspace.id, goal: 'Yêu cầu viết vội [[planslow:60000]]' });

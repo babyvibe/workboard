@@ -7,6 +7,7 @@
 //   serve the next. Everything that differs per task goes in the task message.
 // - The prompts push for few steps: every step an agent takes re-sends its whole
 //   context, so needless reads and re-checks are what a run's tokens are spent on.
+import { clipCheckOutput } from './quality.mjs';
 import { clip } from './util.mjs';
 
 export const ROLES = {
@@ -55,6 +56,16 @@ export const PLAN_SCHEMA = {
       description:
         'Notes to keep for later requests in this line of work: conventions, decisions, commands, key paths. Start from the notes you were given, keep what still holds, add what you learned. At most 150 words. Leave empty when there is nothing to add or change.',
     },
+    projectNotes: {
+      type: 'string',
+      description:
+        'Project-wide conventions shared across every line of work in this repository (architecture, test commands, naming, invariants). At most 150 words. Leave empty when there is nothing project-wide to keep or change.',
+    },
+    contracts: {
+      type: 'string',
+      description:
+        'Shared API and interface contracts that tasks must match exactly: HTTP method + route, request/response field names, SSE events, shared function signatures across tasks. At most ~250 words. Leave empty when tasks do not cross a shared interface.',
+    },
     tasks: { type: 'array', items: TASK_ITEM },
   },
   required: ['title', 'summary', 'tasks'],
@@ -73,6 +84,8 @@ export const PLAN_RULES = `RULES
 6. Pick the lowest tier that will do the task correctly. heavy: design decisions, risky changes, unclear bugs. medium: normal implementation with a clear spec. light: mechanical edits, boilerplate, docs, searching.
 7. Add a final "review" task (depending on the others) only when the change is risky or spans several tasks. A task that edits code must check its own work, so a small goal needs no separate review.
 8. Write the title, the summary and each task's title, brief and acceptance in Vietnamese. Keep code identifiers, paths and commands as they are. Titles are shown on a board, so keep them short.
+9. When splitting work across frontend/backend boundaries or between modules that call each other, you MUST pin the exact API/data contracts (HTTP method + route, request/response field names, SSE events, shared function signatures) in "contracts" so both sides do not drift apart.
+10. When a repository contains \`README.local.md\`, treat \`README.local.md\` as taking priority over \`README.md\` for local project notes and conventions.
 
 ROLES
 ${ROLE_LINES}`;
@@ -80,12 +93,15 @@ ${ROLE_LINES}`;
 /**
  * @param line  what this line of work already knows (kept notes, earlier requests, its folders), or ''
  */
-export function planPrompt({ goal, workspace, repo, entries, line = '', checks = [], tools = '', left = [] }) {
+export function planPrompt({ goal, workspace, repo, entries, line = '', projectMemory = '', checks = [], tools = '', left = [] }) {
   const gitLine = repo?.isGit
     ? `git repository, branch ${repo.branch || '?'}, ${repo.dirty || 0} uncommitted change(s)`
     : 'not a git repository';
   // The commands the user set as the project's checks: the plan's "acceptance" should lean on them.
   const checkLine = checks.length ? `\n- Project checks (Workboard runs them on the finished result; members may run the part that covers their change): ${checks.map((c) => `\`${c}\``).join(', ')}` : '';
+  const projectBlock = projectMemory
+    ? `\nPROJECT MEMORY (shared across every line of work in this repository; keep conventions here updated via "projectNotes")\n${projectMemory}\n`
+    : '';
   const known = line
     ? `\nTHIS LINE OF WORK (the user returns to it with one request after another; what follows was kept from the earlier ones, so do not rediscover it)\n${line}\n`
     : '';
@@ -102,7 +118,7 @@ Look at the repository with Read, Grep and Glob, only as much as the plan needs,
 
 GOAL (from the user)
 ${goal}
-${known}
+${projectBlock}${known}
 REPOSITORY
 - Path: ${workspace.path}
 - ${gitLine}
@@ -114,8 +130,17 @@ ${PLAN_RULES}`;
 /** The outcome of the project's own checks, as the leader is told it: it need not run them again. */
 export function checksBlock(checks) {
   if (!checks?.results?.length) return '';
-  const lines = checks.results.map((r) => `- \`${r.command}\`: ${r.ok ? 'PASSED' : `FAILED (exit code ${r.code})`}${r.ok ? '' : `\n${clip(r.output || '', 1800)}`}`);
-  return `\n\n# The project's checks, run by Workboard on this result just now\n${lines.join('\n')}\nDo not run these again. A failed check means the result is not acceptable yet: say what must be fixed and by which task.`;
+  const outcome = (r) => (r.ok ? 'PASSED' : r.timedOut ? `NO ANSWER (stopped after ${Math.round(r.ms / 60_000)} minutes, before it was done)` : `FAILED (exit code ${r.code})`);
+  const baselineNote = (r) => {
+    if (r.ok) return '';
+    if (r.baseline?.preExistingOnly === true) return ' [PRE-EXISTING at base commit — already failing before the team edited; do not send agents back for this unless the goal asks to fix it]';
+    if (r.baseline?.regression === true) return ' [NEW REGRESSION — caused by the team\'s changes]';
+    return '';
+  };
+  const lines = checks.results.map((r) => `- \`${r.command}\`: ${outcome(r)}${baselineNote(r)}${r.ok ? '' : `\n${clipCheckOutput(r.output || '', 1800)}`}`);
+  // Too slow is not wrong: nobody is to be sent back to mend what nothing has shown to be broken.
+  const late = checks.results.some((r) => r.timedOut) ? ' A check without an answer says nothing about the result: judge the work itself, and send a task back over that check only for a failure its output already shows.' : '';
+  return `\n\n# The project's checks, run by Workboard on this result just now\n${lines.join('\n')}\nDo not run these again. A failed check means the result is not acceptable yet (unless marked PRE-EXISTING at base commit): say what must be fixed and by which task.${late}`;
 }
 
 // ---------------------------------------------------------------- the user asks for more
@@ -146,6 +171,14 @@ export const FOLLOWUP_SCHEMA = {
       type: 'string',
       description: 'When the message carries knowledge worth keeping for later requests in this line of work: the updated notes (keep what still holds, at most 150 words). Empty otherwise.',
     },
+    projectNotes: {
+      type: 'string',
+      description: 'When the message changes project-wide conventions shared across every line of work: the updated project notes (at most 150 words). Empty otherwise.',
+    },
+    contracts: {
+      type: 'string',
+      description: 'When the message introduces or changes shared API/interface contracts across tasks: the exact updated contracts (HTTP method + route, fields, SSE events, shared signatures, at most ~250 words). Empty otherwise.',
+    },
   },
   required: ['summary'],
 };
@@ -165,7 +198,7 @@ const TASK_STATE = {
  * knowledge, a correction, a change of direction, or more work. The leader turns it
  * into the fewest moves: tell the tasks it touches, drop or add tasks, keep the note.
  */
-export function followupPrompt({ mission, tasks, text, notes = '', tools = '' }) {
+export function followupPrompt({ mission, tasks, text, notes = '', projectMemory = '', tools = '' }) {
   const lines = tasks.map((t) => {
     const files = [...new Set([...(t.files || []), ...(t.changedFiles || [])])];
     const state = t.status === 'running' && t.phase === 'checking' ? 'finished, being checked' : t.status === 'todo' && t.fix ? 'waits to be corrected' : TASK_STATE[t.status] || t.status;
@@ -189,7 +222,7 @@ ${text}
 
 MISSION SO FAR
 ${mission.title || ''}
-${mission.goal || ''}${mission.context ? `\n\nShared context so far:\n${clip(mission.context, 1500)}` : ''}${notes ? `\n\nNotes of this line of work:\n${clip(notes, 1500)}` : ''}${learnt.length ? `\n\nFound out by members while working:\n${learnt.join('\n')}` : ''}
+${mission.goal || ''}${mission.context ? `\n\nShared context so far:\n${clip(mission.context, 1500)}` : ''}${projectMemory ? `\n\nProject memory (shared across all lines of work):\n${clip(projectMemory, 1500)}` : ''}${notes ? `\n\nNotes of this line of work:\n${clip(notes, 1500)}` : ''}${learnt.length ? `\n\nFound out by members while working:\n${learnt.join('\n')}` : ''}
 
 TASKS SO FAR
 ${lines.join('\n') || '(none)'}
@@ -258,6 +291,7 @@ Economy
 - Every step you take re-sends your whole context, so take few steps. Read only what the task needs, and ask for independent reads or searches together in one step.
 - Trust what the brief and the earlier reports state. Do not re-read a file to confirm a write, and do not re-check work that is not yours.
 - Check your own work once, the way the brief says (run the test or command when there is one).
+- If the repository has a \`README.local.md\`, prefer it over \`README.md\` as the authoritative local guide.
 
 Report
 Your last message is a report in Vietnamese of at most 120 words: what you changed, what you checked and its outcome, and anything the next member must know. Do not repeat the brief.
@@ -272,6 +306,7 @@ export function taskPrompt({ mission, task, deps = [], others = [], retryNote, s
   const parts = [];
   parts.push(`# Mission\n${mission.title || ''}\n${mission.goal || ''}`.trim());
   if (mission.context) parts.push(`# Shared context from the lead\n${clip(mission.context, 2500)}`);
+  if (mission.contracts?.trim()) parts.push(`# Pinned interface & API contracts (must match exactly)\n${clip(mission.contracts, 2000)}`);
   // What members found out while working reaches the tasks that start after them.
   const learnt = (mission.teamNotes || []).filter((n) => n.taskId !== task.id);
   if (learnt.length) parts.push(`# Found out by other members while working\n${learnt.slice(-10).map((n) => `- ${clip(n.text, 240)}`).join('\n')}`);
@@ -369,7 +404,7 @@ How to check, cheaply: the diff below is the whole change. Read a changed file o
 Review round: ${round}
 
 # Mission goal
-${mission.goal || mission.title}
+${mission.goal || mission.title}${mission.contracts?.trim() ? `\n\n# Pinned interface & API contracts (must match exactly)\n${clip(mission.contracts, 2000)}` : ''}
 
 # The task you gave
 ${task.title}
@@ -450,7 +485,7 @@ Check cheaply: the diff below is the whole change. Read files only where the dif
 Review round: ${round}
 
 # Goal (from the user)
-${mission.goal || mission.title}${asksBlock(mission.requests, 'goal')}${mission.context ? `\n\n# What the team was told (context and later updates)\n${clip(mission.context, 1500)}` : ''}
+${mission.goal || mission.title}${asksBlock(mission.requests, 'goal')}${mission.context ? `\n\n# What the team was told (context and later updates)\n${clip(mission.context, 1500)}` : ''}${mission.contracts?.trim() ? `\n\n# Pinned interface & API contracts (must match exactly)\n${clip(mission.contracts, 2000)}` : ''}
 
 # Tasks
 ${lines.join('\n')}

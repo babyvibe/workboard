@@ -187,10 +187,15 @@ export function cliInfo() {
  * WORKBOARD_WORKER marks every process Workboard starts, so the user's own hooks
  * and mods (the workboard-mode mod) can tell a team run from a person's chat.
  */
+const KEEP_ENV = /^(WORKBOARD_|FAKE_|CLAUDE_CONFIG_DIR$|CODEX_HOME$|NODE_TEST_CONTEXT$)/i;
+const DROP_ENV =
+  /^(ANTHROPIC_|CLAUDE_|CLAUDECODE|AWS_|AZURE_|GCP_|GOOGLE_APPLICATION_CREDENTIALS$|GOOGLE_API_KEY$|GEMINI_API_KEY$|OPENAI_|DEEPSEEK_|GITHUB_|GH_TOKEN$|GH_ENTERPRISE_TOKEN$|GITLAB_|BITBUCKET_|NPM_TOKEN$|YARN_NPM_AUTH_TOKEN$|PYPI_|STRIPE_|SUPABASE_|FIREBASE_|VERCEL_|NETLIFY_|CLOUDFLARE_|CF_API_|SENTRY_AUTH_TOKEN$|HF_TOKEN$|DATABASE_URL$|DIRECT_URL$|REDIS_URL$|MONGODB_URI$|POSTGRES_URL$|MYSQL_URL$|AMQP_URL$)/i;
+const SECRET_SUFFIX = /_(SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|ACCESS_KEY|AUTH_TOKEN|CLIENT_SECRET|CREDENTIALS)$/i;
+
 export function cleanEnv(extra = {}) {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (/^(ANTHROPIC_|CLAUDE_|CLAUDECODE)/i.test(key) && key !== 'CLAUDE_CONFIG_DIR') continue;
+    if (!KEEP_ENV.test(key) && (DROP_ENV.test(key) || SECRET_SUFFIX.test(key))) continue;
     env[key] = value;
   }
   return { ...env, WORKBOARD_WORKER: '1', ...extra };

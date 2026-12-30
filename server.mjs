@@ -38,7 +38,8 @@ async function start() {
       process.exit(0);
     }, 300);
   };
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(signal, quit);
+  const signals = process.platform === 'win32' ? ['SIGINT', 'SIGTERM', 'SIGBREAK'] : ['SIGINT', 'SIGTERM'];
+  for (const signal of signals) process.on(signal, quit);
   // Asked to stop from the board or the launcher (the server may have no window of its own to close).
   bus.on('quit', quit);
 }

@@ -159,7 +159,7 @@ function linkDir(from, to) {
   }
   try {
     fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.symlinkSync(from, to, 'junction');
+    fs.symlinkSync(from, to, process.platform === 'win32' ? 'junction' : 'dir');
   } catch {}
 }
 

@@ -175,7 +175,6 @@
   position: relative;
   z-index: 0;
   margin: -16px -24px 0;
-  background-image: radial-gradient(var(--dots) 1px, transparent 1.4px);
   outline: none;
   cursor: grab;
   touch-action: none;
@@ -197,7 +196,14 @@
   outline: none;
   box-shadow: inset 0 0 0 2px var(--focus);
 }
-.wf.panning {
+/* The dots behind the picture, on a sheet of their own that is moved, not painted again. */
+.wf-grid {
+  position: absolute;
+  inset: -40px;
+  background-image: radial-gradient(var(--dots) 1px, transparent 1.4px);
+  will-change: transform;
+}
+.wf-grid.panning {
   cursor: grabbing;
 }
 .wf-view {
@@ -322,17 +328,9 @@
   border-radius: 50%;
   background: var(--glow, var(--fg));
   box-shadow: 0 0 calc(10px * var(--up)) calc(1px * var(--up)) var(--glow, var(--fg));
-  offset-rotate: 0deg;
-  animation: along linear infinite;
+  /* canvas.js moves its corner along the arrow. */
+  margin: calc(-3.5px * var(--up));
   pointer-events: none;
-}
-@keyframes along {
-  from {
-    offset-distance: 0%;
-  }
-  to {
-    offset-distance: 100%;
-  }
 }
 
 /* -------- parts the nodes share */
@@ -470,34 +468,33 @@
   border-color: var(--fg);
   box-shadow: 0 0 0 3px var(--ring);
 }
-/* A light that goes round what is running. */
-@property --turn {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-.s-run:is(.tc, .tn)::before {
-  content: '';
+/* A light that goes round what is running: a large disc turned behind a frame that only lets its edge through.
+   Turning it is no work for the page, unlike a gradient that is painted anew for every step. */
+.ring {
   position: absolute;
   z-index: 1;
   inset: -1px;
   padding: calc(1.5px * var(--up, 1));
   border-radius: 15px;
-  background: conic-gradient(from var(--turn), transparent 0 62%, var(--glow, var(--fg)) 90%, transparent);
+  overflow: hidden;
   mask:
     linear-gradient(#000 0 0) content-box exclude,
     linear-gradient(#000 0 0);
-  animation: go-round 3.2s linear infinite;
   pointer-events: none;
 }
-@keyframes go-round {
-  to {
-    --turn: 360deg;
-  }
+.ring::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 116%;
+  aspect-ratio: 1;
+  margin: -58% 0 0 -58%;
+  background: conic-gradient(transparent 0 62%, var(--glow, var(--fg)) 90%, transparent);
+  animation: spin 3.2s linear infinite;
 }
-.wf.still .s-run:is(.tc, .tn)::before {
-  animation: none;
-  background: none;
+.wf.still .ring {
+  display: none;
 }
 
 /* -------- a task as a card */
@@ -804,15 +801,15 @@
   width: 60%;
 }
 .soon :is(i, b) {
-  background: linear-gradient(100deg, var(--groove) 40%, var(--fill-hover) 50%, var(--groove) 60%) 100% 0 / 240% 100%;
-  animation: glint 2.4s linear infinite;
+  background: var(--fill-hover);
+  animation: glint 1.4s ease-in-out infinite alternate;
 }
 .wf.still .soon :is(i, b) {
   animation: none;
 }
 @keyframes glint {
   to {
-    background-position: -140% 0;
+    opacity: 0.35;
   }
 }
 
@@ -1272,6 +1269,275 @@
   border-color: var(--focus);
 }
 
+/* -------- a mission among very many: a card in its lane, a low one when it is finished */
+.mc {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--node-line);
+  border-radius: 14px;
+  background: var(--node);
+  box-shadow: var(--node-shadow);
+}
+.mc:hover {
+  border-color: var(--focus);
+}
+.mc-open {
+  flex: none;
+  display: flex;
+  gap: 13px;
+  width: 100%;
+  height: 82px;
+  min-width: 0;
+  padding: 10px 12px 7px 11px;
+  border-radius: 13px;
+  text-align: left;
+}
+.mc-words {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.mc-title {
+  font-weight: 500;
+  line-height: 17px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.mc-words.both > .mc-title {
+  -webkit-line-clamp: 1;
+}
+.mc-what {
+  color: color-mix(in srgb, var(--fg) 78%, transparent);
+  font-size: 12px;
+  line-height: 17px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  min-width: 0;
+  margin-top: auto;
+  /* As much as the button beside it takes. */
+  padding-right: var(--act, 0);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.mc-state > .clip {
+  flex: 0 1 auto;
+}
+.mc-side {
+  flex: none;
+}
+.mc-side:last-child {
+  margin-left: auto;
+}
+.mc-state.acts > .mc-side:last-child {
+  margin-left: 0;
+}
+/* Beside a button the reason comes first: when there is room for one of the two only, the time is left out. */
+.mc-state.acts {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  overflow: hidden;
+  line-height: 26px;
+}
+.mc-state.acts > .clip {
+  max-width: 100%;
+}
+.mc-act.btn {
+  position: absolute;
+  top: 48px;
+  right: 8px;
+  min-height: 26px;
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.mc-tasks {
+  flex: none;
+  display: flex;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+}
+.mc-tasks > a.td {
+  font-size: 12px;
+}
+.mc-more {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: calc(28px * var(--up, 1));
+  height: calc(28px * var(--up, 1));
+  border-radius: var(--r-s);
+  background: var(--node);
+  color: var(--muted);
+  opacity: 0;
+}
+.mc-more > .icon {
+  scale: var(--up, 1);
+}
+.mc:is(:hover, :focus-within) > .mc-more,
+.mc-more.open {
+  opacity: 1;
+}
+.mc-more:is(:hover, .open) {
+  background: var(--fill);
+  color: var(--fg);
+}
+.mc.s-run {
+  border-color: color-mix(in srgb, var(--c, var(--fg)) 60%, transparent);
+}
+/* What runs breathes: only its glow comes and goes, which costs the page nothing. */
+.mc.s-run::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--c, var(--fg)) 20%, transparent),
+    0 0 16px -5px var(--glow, var(--fg));
+  animation: at-work 1.7s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+@keyframes at-work {
+  from {
+    opacity: 0.25;
+  }
+}
+.wf.still .mc.s-run::after {
+  animation: none;
+}
+.mc.s-wait {
+  border-color: color-mix(in srgb, var(--meter-warn) 62%, transparent);
+  background: color-mix(in srgb, var(--meter-warn) 6%, var(--node));
+}
+.mc.s-bad {
+  border-color: var(--meter-bad);
+  background: color-mix(in srgb, var(--meter-bad) 8%, var(--node));
+}
+.mc.s-held {
+  border-style: dashed;
+  box-shadow: none;
+}
+.mc.low {
+  border-color: var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 72%, var(--bg));
+  box-shadow: none;
+}
+.mc.low > .mc-open {
+  align-items: center;
+  height: 50px;
+  padding-block: 0;
+}
+.mc.low .mc-title {
+  -webkit-line-clamp: 1;
+}
+.mc.low .mc-state {
+  height: 16px;
+  margin-top: 1px;
+}
+.mc.on {
+  border-color: var(--fg);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+/* What is out of the window need not be worked out. The glow stands out over the edge. */
+.wf-n.leaf {
+  content-visibility: auto;
+  overflow-clip-margin: 24px;
+}
+
+/* What stands over a lane, and what says that it goes on. */
+.l-need {
+  --s: var(--meter-warn);
+}
+.l-run {
+  --s: var(--fg);
+}
+.l-held {
+  --s: var(--muted);
+}
+.l-ok {
+  --s: var(--ok);
+}
+.lane {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--s) 48%, var(--node));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--s) 11%, var(--node));
+}
+.lane:hover {
+  border-color: var(--s);
+}
+.lane > b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lane-sign {
+  flex: none;
+  display: grid;
+  color: var(--s);
+}
+.lane-n {
+  min-width: 26px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--s) 20%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+.lane-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px dashed var(--node-line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.lane-more:hover {
+  border-color: var(--focus);
+  color: var(--fg);
+}
+/* How far a line with very many missions is. */
+.lv-share {
+  display: flex;
+  gap: 2px;
+  height: 5px;
+  margin-top: 7px;
+}
+.lv-share > i {
+  min-width: 3px;
+  border-radius: 2px;
+  background: var(--s);
+}
+.lv-first.none {
+  cursor: default;
+}
+
 /* -------- a line of work, the project */
 .lv {
   flex-direction: row;
@@ -1589,13 +1855,48 @@
   opacity: 1;
 }
 
+.wf[data-lod='soft'] :is(.mc-what, .mc-state) {
+  font-size: calc(12px * var(--up));
+  line-height: 1.25;
+}
+.wf[data-lod='soft'] .mc-words {
+  flex-flow: column wrap;
+  align-content: flex-start;
+  column-gap: 48px;
+  overflow: hidden;
+}
+.wf[data-lod='soft'] .mc-words > * {
+  flex: none;
+  width: 100%;
+}
+.wf[data-lod='soft'] .mc-act.btn {
+  font-size: min(16px, calc(12px * var(--up)));
+}
+
 /* -------- from further away: names and states; then names alone. */
-.wf:is([data-lod='mid'], [data-lod='far']) :is(.tc-line, .tc-foot, .tc-bar, .tc-more, .port, .tn-sub, .te-foot, .te-note, .mf-sub, .mf-count, .mf-more, .lv-add, .fold-box small, .lv-text .fit > [data-by], .lk-cut) {
+.wf:is([data-lod='mid'], [data-lod='far']) :is(.mc-what, .mc-state, .mc-act, .mc-more, .mc-tasks, .tc-line, .tc-foot, .tc-bar, .tc-more, .port, .tn-sub, .te-foot, .te-note, .mf-sub, .mf-count, .mf-more, .lv-add, .fold-box small, .lv-text .fit > [data-by], .lk-cut) {
   display: none;
 }
-.wf:not([data-lod='near']) :is(.tc-title, .tn-title, .mf-title) {
+.wf:not([data-lod='near']) :is(.tc-title, .tn-title, .mf-title, .mc-title) {
   font-size: calc(14px * var(--up));
   line-height: 1.2;
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .mc-open {
+  align-items: center;
+  height: 100%;
+}
+.wf:is([data-lod='mid'], [data-lod='far']) .mc:not(.low) .mc-title {
+  -webkit-line-clamp: 2;
+}
+.wf:not([data-lod='near']) .mc.low .mc-title {
+  font-size: min(26px, calc(14px * var(--up)));
+}
+.wf:not([data-lod='near']) :is(.lane > b, .lane-n) {
+  font-size: min(30px, calc(14px * var(--up)));
+  line-height: 1.2;
+}
+.wf:not([data-lod='near']) .lane-more {
+  font-size: min(24px, calc(12px * var(--up)));
 }
 .wf:not([data-lod='near']) :is(.tc-title, .tn-title, .mf-title, .lv-name, .fold-box b) {
   margin-bottom: -0.1em;
@@ -1741,7 +2042,7 @@
 .wf:not([data-lod='near']) .mp .mf-title {
   font-size: min(20px, calc(12px * var(--up)));
 }
-.wf[data-lod='far'] :is(.tc, .tn) .face,
+.wf[data-lod='far'] :is(.tc, .tn, .mc) .face,
 .wf[data-lod='far'] .lv-open > .icon,
 .wf[data-lod='far'] .te-head > .icon,
 .wf[data-lod='far'] .te-text {
@@ -1761,6 +2062,12 @@
 }
 .wf[data-lod='far'] :is(.tc, .tn).s-run {
   background: color-mix(in srgb, var(--c, var(--fg)) 55%, var(--node));
+}
+.wf[data-lod='far'] .mc.s-run {
+  background: color-mix(in srgb, var(--c, var(--fg)) 30%, var(--node));
+}
+.wf[data-lod='far'] .mc.s-wait {
+  background: color-mix(in srgb, var(--meter-warn) 24%, var(--node));
 }
 .wf[data-lod='far'] :is(.tc, .tn):is(.s-todo, .s-held) {
   background: none;
@@ -1847,13 +2154,13 @@
 }
 .wf-here,
 .wf-chips,
+.wf-find,
 .wf-tools,
 .wf-zoom,
 .wf-mini {
   border: 1px solid var(--line-strong);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--surface);
 }
 .wf-chips,
 .wf-tools,
@@ -1888,6 +2195,72 @@
 .wf-chip > b {
   color: var(--fg);
   font-weight: 600;
+}
+/* How far a tall picture is rolled. */
+.wf-bar {
+  position: absolute;
+  top: 64px;
+  right: 6px;
+  bottom: 104px;
+  width: 12px;
+  padding: 0 2px;
+  transition: opacity 0.2s;
+}
+.wf-bar[data-off] {
+  opacity: 0;
+  pointer-events: none;
+}
+.wf-bar > i {
+  position: absolute;
+  top: 0;
+  left: 3px;
+  width: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+.wf-bar:hover > i {
+  background: var(--muted);
+}
+/* The box to look for a mission in. */
+.wf-find {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 6px 0 12px;
+  color: var(--muted);
+  cursor: text;
+}
+.wf-find:focus-within {
+  border-color: var(--focus);
+}
+.wf-find > input {
+  width: 132px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-size: 14px;
+  outline: none;
+  transition: width 0.15s;
+}
+.wf-find:is(:focus-within, .on) > input {
+  width: 200px;
+}
+.wf-find > input::placeholder {
+  color: var(--muted);
+}
+.wf-find > button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.wf-find > button:hover {
+  background: var(--groove);
+  color: var(--fg);
 }
 .wf-tool > .icon {
   width: 18px;
@@ -2307,9 +2680,41 @@
   flex: none;
 }
 
+/* The lanes one below the other. */
+.tree-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.tree-lane > .lane {
+  width: 100%;
+  min-height: 44px;
+}
+.tree-sub > .tree-lane {
+  --mid: 34px;
+}
+.tree-lane > ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-top: 8px;
+}
+.tree-lane .lane-more {
+  width: 100%;
+  min-height: 44px;
+}
+.tree-lane .mc-more {
+  opacity: 1;
+  background: none;
+}
+.tree-lane .mc-open {
+  padding-right: 36px;
+}
+
 /* A finger has no hover: what it can press is always there. */
 @media (hover: none) {
-  .wf .tc-more {
+  .wf :is(.tc-more, .mc-more) {
     opacity: 1;
   }
   .port {
@@ -2332,6 +2737,12 @@
 @container page (max-width: 860px) {
   .wf-chip > span {
     display: none;
+  }
+  .wf-find > input {
+    width: 104px;
+  }
+  .wf-find:is(:focus-within, .on) > input {
+    width: 140px;
   }
   .wf-tool > span {
     display: none;

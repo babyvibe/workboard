@@ -119,6 +119,7 @@ export async function repoInfo(dir) {
     isGit: true,
     branch: at?.branch || null,
     head: at?.sha?.slice(0, 8) || null,
+    sha: at?.sha || null,
     hasCommits: Boolean(at),
     dirty: status.ok ? status.stdout.split('\n').filter(Boolean).length : 0,
   };
@@ -157,6 +158,13 @@ const cleanRel = (name) =>
     .replace(/^\.?\/+/, '')
     .replace(/\/+$/, '');
 
+const ENV_TEMPLATES = ['.env.example', '.env.sample', '.env.template'];
+function isRealEnvFile(rel) {
+  const base = path.posix.basename(rel).toLowerCase();
+  if (ENV_TEMPLATES.includes(base)) return false;
+  return base === '.env' || base.startsWith('.env.');
+}
+
 /**
  * A worktree starts without the folders git does not track, and without installed
  * dependencies no test can run there. So those folders are linked in from the
@@ -164,7 +172,7 @@ const cleanRel = (name) =>
  * ignores is linked: an ignored link can never be committed, stashed or merged.
  * @returns the names that were linked
  */
-export async function linkShared(repo, target, names = [], { gitDir = null } = {}) {
+export async function linkShared(repo, target, names = [], { gitDir = null, envMode = 'copy' } = {}) {
   const linked = [];
   for (const name of names) {
     const rel = cleanRel(name);
@@ -190,6 +198,33 @@ export async function linkShared(repo, target, names = [], { gitDir = null } = {
     // A small file git ignores (local settings such as .env) is copied: without it the project
     // often cannot run its tests. Being ignored, the copy can never be committed or handed back.
     if (kind.isFile()) {
+      if (isRealEnvFile(rel) && envMode !== 'copy') {
+        if (envMode === 'none') continue;
+        if (envMode === 'example') {
+          const dir = path.posix.dirname(rel);
+          const candidateDir = dir === '.' ? repo : path.join(repo, dir);
+          let copiedTemplate = false;
+          for (const tpl of ENV_TEMPLATES) {
+            const tplSource = path.join(candidateDir, tpl);
+            let tplStat;
+            try {
+              tplStat = fs.statSync(tplSource);
+            } catch {
+              continue;
+            }
+            if (!tplStat.isFile() || tplStat.size > 1024 * 1024) continue;
+            try {
+              fs.mkdirSync(path.dirname(dest), { recursive: true });
+              fs.copyFileSync(tplSource, dest);
+              linked.push(rel);
+              copiedTemplate = true;
+            } catch {}
+            break;
+          }
+          void copiedTemplate;
+          continue;
+        }
+      }
       if (kind.size > 1024 * 1024) continue;
       try {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -261,23 +296,26 @@ export function unlinkShared(target, names = []) {
   return removed;
 }
 
+/** Folders this server has set up and not removed again: never cleared away for being in the way. */
+const standing = new Set();
+
 /** Remove a worktree and its branch. Windows may hold a file handle for a moment, so retry. */
 export async function removeWorktree(repo, target, branch, links = []) {
   let error = null;
-  if (fs.existsSync(target)) {
-    unlinkShared(target, links);
-    const res = await git(['worktree', 'remove', '--force', target], repo);
-    if (!res.ok) {
-      error = res.stderr || res.stdout;
-      await git(['worktree', 'prune'], repo);
-      for (let attempt = 0; attempt < 6 && fs.existsSync(target); attempt += 1) {
-        try {
-          fs.rmSync(target, { recursive: true, force: true, maxRetries: 2 });
-          error = null;
-        } catch (e) {
-          error = e.message;
-          await sleep(400);
-        }
+  standing.delete(target);
+  if (fs.existsSync(target)) unlinkShared(target, links);
+  // Forced twice, and also when the folder is gone: git keeps a folder locked in its list until it is set
+  // up, so one whose server was stopped meanwhile would stay there, and its branch taken, for good.
+  const res = await git(['worktree', 'remove', '-f', '-f', target], repo);
+  if (!res.ok && fs.existsSync(target)) {
+    error = res.stderr || res.stdout;
+    for (let attempt = 0; attempt < 6 && fs.existsSync(target); attempt += 1) {
+      try {
+        fs.rmSync(target, { recursive: true, force: true, maxRetries: 2 });
+        error = null;
+      } catch (e) {
+        error = e.message;
+        await sleep(400);
       }
     }
   }
@@ -418,9 +456,23 @@ export async function unmerged(dir) {
   return res.ok ? res.stdout.split('\n').filter(Boolean) : [];
 }
 
+/** The files that differ between two commits. One that moved counts under both names: where it was, it is gone. */
 export async function changedBetween(dir, from, to) {
-  const res = await git(['diff', '--name-only', from, to], dir);
+  const res = await git(['diff', '--name-only', '--no-renames', from, to], dir);
   return res.ok ? res.stdout.split('\n').filter(Boolean) : [];
+}
+
+/**
+ * Which of these files are in the folder just as the last commit has them, deleted ones included: somebody
+ * committed them, or put them back. Null when git cannot say.
+ */
+export async function asCommitted(dir, files) {
+  if (!files.length) return [];
+  // Files that git ignores are listed too: one of those was never committed, however quiet git is about it.
+  const res = await overPaths(['--no-optional-locks', '--literal-pathspecs', 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--ignored=traditional'], files, dir, { joint: '' });
+  if (!res.ok) return null;
+  const open = new Set(res.stdout.split('\0').filter(Boolean).map((line) => line.slice(3)));
+  return files.filter((file) => !open.has(file));
 }
 
 /** Merge `ref` into the branch checked out in `dir`. On a conflict the checkout is put back exactly as it was. */
@@ -576,8 +628,26 @@ export function compareUrl(remote, base, branch) {
   return null;
 }
 
-/** Create a worktree on `branch`, resetting the branch if a stale one of that name is left over. */
-export async function createWorktreeAt(repo, target, branch, from) {
+// Windows takes a path of 259 characters at most, unless git is told otherwise, and one file of the
+// project that would be longer makes git refuse the whole folder.
+const LONGEST_PATH = 259;
+const TOO_LONG = /Filename too long/i;
+
+/** How long the path of a folder may be so that every file of this commit fits below it. */
+export async function roomFor(repo, sha) {
+  if (process.platform !== 'win32') return Infinity;
+  if ((await git(['config', '--type=bool', 'core.longpaths'], repo)).stdout === 'true') return Infinity;
+  const { stdout } = await git(['ls-tree', '-r', '-z', '--name-only', sha], repo);
+  return LONGEST_PATH - 1 - stdout.split('\0').reduce((most, name) => Math.max(most, name.length), 0);
+}
+
+/**
+ * Create a worktree on `branch`, resetting the branch if a stale one of that name is left over. Whoever
+ * calls this knows of nobody who worked at `target`: a folder that stands there is one an earlier server was
+ * still setting up when it was stopped, or one that could not be deleted in its time, and is cleared away.
+ * @param links  names that may be linked into it (see linkShared), so that nothing is deleted through them
+ */
+export async function createWorktreeAt(repo, target, branch, from, links = []) {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   let res;
   // Several members start in the same instant, and git reads its list of worktrees while another one
@@ -585,10 +655,18 @@ export async function createWorktreeAt(repo, target, branch, from) {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (attempt) await sleep(300 * attempt);
     await git(['worktree', 'prune'], repo);
-    res = await git(['worktree', 'add', '-B', branch, target, from], repo);
-    if (res.ok || fs.existsSync(target)) break;
+    // Quietly: the lines of its progress would hide the reason when it fails.
+    res = await git(['worktree', 'add', '-q', '-B', branch, target, from], repo);
+    if (res.ok || TOO_LONG.test(res.stderr)) break;
+    if (!standing.has(target)) await removeWorktree(repo, target, null, links);
+    else if (fs.existsSync(target)) break;
   }
-  return res.ok ? { ok: true } : { ok: false, error: res.stderr || res.stdout || 'git worktree add thất bại' };
+  if (res.ok) {
+    standing.add(target);
+    return { ok: true };
+  }
+  const said = res.stderr || res.stdout || 'git worktree add thất bại';
+  return { ok: false, error: TOO_LONG.test(said) ? `có tệp mà đường dẫn dài quá ${LONGEST_PATH} ký tự, git trên Windows không nhận. Cho phép bằng lệnh: git config --global core.longpaths true` : said };
 }
 
 /** How many commits `ref` has that `base` does not. Null when git could not say: that must not pass for "none". */
@@ -699,12 +777,18 @@ export async function snapshot(repo, parent = null, { tree = null } = {}) {
  * it out again with `reverse`). All or nothing: git first checks that every file is
  * exactly what the difference expects, and writes nothing when one is not. The index
  * is not touched. The patch goes through a file, so no byte of it passes through text.
+ * @param o.only  just these files of the difference; left out, all of it
  */
-export async function applyDiff(repo, from, to, { reverse = false, tree = null } = {}) {
+export async function applyDiff(repo, from, to, { reverse = false, tree = null, only = null } = {}) {
+  if (only && !only.length) return { ok: true, empty: true };
   const file = scratch('patch');
+  const part = `${file}.part`;
   try {
-    const made = await git(['diff', '--binary', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', `--output=${file}`, from, to], repo);
-    if (!made.ok) return { ok: false, error: made.stderr || 'git diff thất bại' };
+    for (const group of inGroups(only || [])) {
+      const made = await git(['--literal-pathspecs', 'diff', '--binary', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', `--output=${part}`, from, to, ...(group.length ? ['--', ...group] : [])], repo);
+      if (!made.ok) return { ok: false, error: made.stderr || 'git diff thất bại' };
+      if (fs.existsSync(part)) fs.appendFileSync(file, fs.readFileSync(part));
+    }
     if (!fs.existsSync(file) || !fs.statSync(file).size) return { ok: true, empty: true };
     const flags = ['--whitespace=nowarn', ...(reverse ? ['-R'] : [])];
     const brief = (res) => (res.stderr || res.stdout).split('\n').slice(0, 6).join(' ');
@@ -716,7 +800,7 @@ export async function applyDiff(repo, from, to, { reverse = false, tree = null }
     const done = await git([...apply, ...flags, file], where);
     return done.ok ? { ok: true } : { ok: false, error: brief(done) };
   } finally {
-    fs.rmSync(file, { force: true });
+    for (const each of [file, part]) fs.rmSync(each, { force: true });
   }
 }
 

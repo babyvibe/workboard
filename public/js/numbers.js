@@ -1,6 +1,7 @@
 // Every number on the home page, worked out from the runs and tasks the board keeps. Nothing is stored for
 // it, and one list of runs gives all of them, so a number is the same wherever it stands.
 import { PROVIDERS, usageTotal } from './format.js';
+import { bi, isVi, t } from './i18n.js';
 import { isLive, missionWait, state } from './store.js';
 
 export const MIN = 60_000;
@@ -9,7 +10,10 @@ const DAY = 24 * HOUR;
 /** How many days the charts go back. */
 const DAYS = 14;
 
-const LEAD = { plan: 'Chia việc', report: 'Viết báo cáo', check: 'Soát', final: 'Soát', followup: 'Xem yêu cầu thêm' };
+const LEAD = bi(
+  { plan: 'Planning', report: 'Report', check: 'Review', final: 'Review', followup: 'Follow-up' },
+  { plan: 'Chia việc', report: 'Viết báo cáo', check: 'Soát', final: 'Soát', followup: 'Xem yêu cầu thêm' },
+);
 /** Reasons a run stops that say nothing about the model that ran it. */
 const NOT_THE_MODEL = ['limit', 'auth', 'balance', 'overload'];
 
@@ -28,7 +32,7 @@ function reading(run) {
     v: run.provider,
     model: run.model,
     work,
-    title: work ? task?.title || 'Việc đã xoá' : `${LEAD[run.kind] || 'Trưởng nhóm'}: ${(run.kind === 'check' ? task?.title : mission?.title) || 'nhiệm vụ đã xoá'}`,
+    title: work ? task?.title || t('Deleted task', 'Việc đã xoá') : `${LEAD[run.kind] || t('Leader', 'Trưởng nhóm')}: ${(run.kind === 'check' ? task?.title : mission?.title) || t('deleted mission', 'nhiệm vụ đã xoá')}`,
     s: Date.parse(run.startedAt),
     e: live ? null : Date.parse(run.endedAt || run.startedAt),
     st: live ? (run.pendingPermission ? 'wait' : 'run') : run.status === 'done' ? 'done' : run.status === 'stopped' ? 'stop' : 'fail',
@@ -119,17 +123,49 @@ function passRates(runs, at) {
     const sentBack = task.reviews?.some((v) => v.verdict === 'fix') || ['task', 'final'].includes(task.lastFix?.from);
     for (const r of firsts.values()) {
       if (r.st === 'done' && !checked) continue;
-      const row = rows.get(r.model) || { model: r.model, v: r.v, n: 0, ok: 0 };
+      const row = rows.get(r.model) || { model: r.model, v: r.v, n: 0, ok: 0, approvedTasks: 0, firstPassTasks: 0, tokens: 0, costUsd: 0 };
       row.n += 1;
       if (r.st === 'done' && !sentBack) row.ok += 1;
+      if (task.status === 'done') {
+        row.approvedTasks += 1;
+        if (!sentBack) row.firstPassTasks += 1;
+        row.tokens += usageTotal(r.run.usage);
+        row.costUsd += r.run.costUsd || 0;
+      }
       rows.set(r.model, row);
     }
   }
   return [...rows.values()]
     .sort((a, b) => b.n - a.n)
     .slice(0, 8)
-    .map((r) => ({ ...r, rate: r.ok / r.n }))
+    .map((r) => ({
+      ...r,
+      rate: r.ok / r.n,
+      tokensPerApproved: r.approvedTasks ? Math.round(r.tokens / r.approvedTasks) : 0,
+      costPerApproved: r.approvedTasks ? r.costUsd / r.approvedTasks : 0,
+    }))
     .sort((a, b) => b.rate - a.rate || b.n - a.n);
+}
+
+/** Prefer server-computed approved ledger (D1) when available, falling back to passRates(). */
+export function approvedRates(runs, at) {
+  const ledger = state.providers?.approved?.models;
+  if (Array.isArray(ledger) && ledger.length) {
+    return ledger.slice(0, 8).map((m) => ({
+      model: m.model,
+      v: m.provider,
+      n: m.approvedTasks || 0,
+      ok: m.firstPassTasks || 0,
+      rate: typeof m.firstPassRate === 'number' ? m.firstPassRate : m.approvedTasks ? (m.firstPassTasks || 0) / m.approvedTasks : 0,
+      approvedTasks: m.approvedTasks || 0,
+      firstPassTasks: m.firstPassTasks || 0,
+      tokens: m.tokens || 0,
+      tokensPerApproved: m.tokensPerApproved || 0,
+      costUsd: m.costUsd || 0,
+      costPerApproved: m.costPerApproved || 0,
+    }));
+  }
+  return passRates(runs, at);
 }
 
 /** Work held back because its provider takes none, and the first of them. */
@@ -162,7 +198,7 @@ function countProjects(runs, at) {
   for (const m of state.missions.values()) if ((BUSY.includes(m.status) || between(m)) && list.has(m.workspaceId)) list.get(m.workspaceId).busy = true;
   return [...list.values()]
     .map(({ tasks, ...p }) => ({ ...p, n: tasks.size, busy: p.busy || p.live > 0 }))
-    .sort((a, b) => Number(b.busy) - Number(a.busy) || b.n - a.n || a.name.localeCompare(b.name, 'vi'));
+    .sort((a, b) => Number(b.busy) - Number(a.busy) || b.n - a.n || a.name.localeCompare(b.name, isVi() ? 'vi' : 'en'));
 }
 
 /** Everything the home page shows, at one moment. With the connection lost, the moment is when it was lost. */
@@ -187,7 +223,7 @@ export function readBoard() {
     yesterdayByNow: finished.filter(({ t }) => t >= yesterday && t <= at - DAY).length,
     links: countLinks(runs, at),
     projects: countProjects(runs, at),
-    rates: passRates(runs, at),
+    rates: approvedRates(runs, at),
     held: countHeld(),
     between: [...state.missions.values()].filter(between),
   };

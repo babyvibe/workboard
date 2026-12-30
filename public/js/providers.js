@@ -1,25 +1,41 @@
 // One reading of the four providers for every screen: whether it is in the team, how much of its quota
 // is used, and what keeps it from taking work. The server describes each of them in its own words.
 import { GOOGLE_GROUP, LIMIT_KIND, PROVIDER, PROVIDERS, fmtClock, fmtMoney, fmtUntil, fmtWhen } from './format.js';
+import { bi, t } from './i18n.js';
 import { state } from './store.js';
 
 /** From how much of a quota on the meter turns amber. */
 const NEARLY = 80;
 
-const WORDS = {
-  off: ['Đang tắt', 'idle'],
-  missing: ['Chưa cài', 'idle'],
-  out: ['Chưa đăng nhập', 'warn'],
-  nokey: ['Chưa có khoá', 'idle'],
-  checking: ['Đang kiểm tra', 'idle'],
-  full: ['Hết hạn mức', 'bad'],
-  broken: ['Không dùng được', 'bad'],
-  ready: ['Sẵn sàng', 'ok'],
-};
+const WORDS = bi(
+  {
+    off: ['Off', 'idle'],
+    missing: ['Not installed', 'idle'],
+    out: ['Signed out', 'warn'],
+    nokey: ['No API key', 'idle'],
+    checking: ['Checking', 'idle'],
+    full: ['Limit reached', 'bad'],
+    broken: ['Unavailable', 'bad'],
+    ready: ['Ready', 'ok'],
+  },
+  {
+    off: ['Đang tắt', 'idle'],
+    missing: ['Chưa cài', 'idle'],
+    out: ['Chưa đăng nhập', 'warn'],
+    nokey: ['Chưa có khoá', 'idle'],
+    checking: ['Đang kiểm tra', 'idle'],
+    full: ['Hết hạn mức', 'bad'],
+    broken: ['Không dùng được', 'bad'],
+    ready: ['Sẵn sàng', 'ok'],
+  },
+);
 
 const HOUR = 3600_000;
 const LENGTH = { five_hour: 5 * HOUR, seven_day: 168 * HOUR, seven_day_opus: 168 * HOUR, seven_day_sonnet: 168 * HOUR, seven_day_fable: 168 * HOUR };
-const UNIT = { five_hour: 'phiên', seven_day: 'tuần', seven_day_opus: 'tuần Opus', seven_day_sonnet: 'tuần Sonnet', seven_day_fable: 'tuần Fable', spend_limit: 'chi tiêu' };
+const UNIT = bi(
+  { five_hour: 'session', seven_day: 'weekly', seven_day_opus: 'Opus weekly', seven_day_sonnet: 'Sonnet weekly', seven_day_fable: 'Fable weekly', spend_limit: 'spend' },
+  { five_hour: 'phiên', seven_day: 'tuần', seven_day_opus: 'tuần Opus', seven_day_sonnet: 'tuần Sonnet', seven_day_fable: 'tuần Fable', spend_limit: 'chi tiêu' },
+);
 
 /** One limit window as a meter shows it. A window that has started over since it was measured says so. */
 function reading(w, name) {
@@ -34,7 +50,7 @@ function reading(w, name) {
     length: LENGTH[w.kind] || null,
     percent,
     tone: full ? 'bad' : percent >= NEARLY ? 'warn' : '',
-    note: percent !== null ? (w.resetsAt ? `làm mới ${fmtWhen(w.resetsAt)} (${fmtUntil(w.resetsAt)})` : '') : over ? 'đã sang lượt mới, chưa đo lại' : 'chưa đo',
+    note: percent !== null ? (w.resetsAt ? t(`resets ${fmtWhen(w.resetsAt)} (${fmtUntil(w.resetsAt)})`, `làm mới ${fmtWhen(w.resetsAt)} (${fmtUntil(w.resetsAt)})`) : '') : over ? t('reset, not measured yet', 'đã sang lượt mới, chưa đo lại') : t('unmeasured', 'chưa đo'),
     resetsAt: over ? null : w.resetsAt || null,
   };
 }
@@ -77,8 +93,8 @@ export function provider(id) {
   const p = state.providers?.[id];
   if (!p) return null;
   const accounts = p.accounts || [];
-  const account = id === 'claude' ? p : accounts.find((a) => a.active) || accounts[0] || null;
-  const signedIn = id === 'claude' ? p.connected : id === 'deepseek' ? p.configured : account?.signedIn;
+  const account = accounts.find((a) => a.active) || accounts[0] || (id === 'claude' ? p : null);
+  const signedIn = id === 'claude' && !accounts.length ? p.connected : id === 'deepseek' ? p.configured : account?.signedIn;
   // DeepSeek runs through Claude Code.
   const missing = ['claude', 'deepseek'].includes(id) ? state.providers.cli?.missing : id === 'google' ? p.agy?.missing : p.cli?.missing;
   const until = id === 'deepseek' ? null : fullUntil(id, account);
@@ -116,7 +132,7 @@ export function provider(id) {
     until,
     money,
     moneyAt: p.balanceAt ? fmtClock(p.balanceAt) : '',
-    value: what === 'full' ? `tới ${fmtWhen(until)}` : what !== 'ready' ? word.toLowerCase() : id === 'deepseek' ? money || 'sẵn sàng' : used === null ? 'chưa đo' : `${used}%`,
+    value: what === 'full' ? t(`until ${fmtWhen(until)}`, `tới ${fmtWhen(until)}`) : what !== 'ready' ? word.toLowerCase() : id === 'deepseek' ? money || t('ready', 'sẵn sàng') : used === null ? t('unmeasured', 'chưa đo') : `${used}%`,
     known: !['off', 'missing', 'nokey'].includes(what) && (what !== 'out' || ran || Boolean(account?.email)),
     error: p.lastError || account?.lastError || '',
     week: state.providers.usage?.[id]?.week || null,

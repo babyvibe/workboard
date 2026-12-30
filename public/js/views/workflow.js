@@ -2,12 +2,13 @@
 // lines of work beside each other, below each line its missions, and in a mission its tasks. The picture is
 // folded to what the window has room for: finished missions into a group and then into one box, a step with
 // many tasks into several rows. canvas.js moves the window over it.
-import { frame, eye, moves, page, partly, room, scene, stageLook, viewOf, windowLook } from '../canvas.js';
-import { attr, cls, html, raw } from '../dom.js';
+import { READ, frame, gridLook, moves, page, panning, room, scene, stageLook, thumbLook, viewOf, windowLook } from '../canvas.js';
+import { cls, html, raw, same } from '../dom.js';
+import { bi, isVi, t } from '../i18n.js';
 import { icon } from '../icons.js';
+import { crowded, findOf, isDone, lanesOf, matching } from '../lanes.js';
 import { fitted, layered, lengthOf, packed, road, split } from '../layout.js';
 import { attention, isLive, missionsOf, missionsOfThread, runsOfMission, runsOfTask, state, tasksOf, threadHash, threadsOf, ui } from '../store.js';
-import { isDone } from './jobs.js';
 import { mayEdit, nodeMenu } from './node-menu.js';
 import * as N from './nodes.js';
 import { placed, segmented } from './parts.js';
@@ -120,7 +121,7 @@ const colours = (v) => (v ? raw(` style="--c:var(--${v});--glow:var(--${v}-glow)
 /** The ✕ on an arrow. Where several arrows arrive as one, their ✕ is one too, and asks which of them is meant. */
 const cutter = ({ from, to, x, y, shared }) => html`<g class="lk-cut"${
   shared ? html` data-action="toggle-menu" data-menu="cut:${to}"` : html` data-action="cut-link" data-from="${from}" data-to="${to}"`
-} transform="translate(${x} ${y})"><title>${shared ? 'Chọn mũi tên muốn bỏ' : `Bỏ nối: không chờ «${state.tasks.get(from)?.title || ''}» nữa`}</title><circle r="11" /><path d="m-3.5-3.5 7 7m0-7-7 7" /></g>`;
+} transform="translate(${x} ${y})"><title>${shared ? t('Choose link to remove', 'Chọn mũi tên muốn bỏ') : t(`Unlink: stop waiting for "${state.tasks.get(from)?.title || ''}"`, `Bỏ nối: không chờ «${state.tasks.get(from)?.title || ''}» nữa`)}</title><circle r="11" /><path d="m-3.5-3.5 7 7m0-7-7 7" /></g>`;
 
 /** Where arrows share a way, the one that says the most lies on top. */
 const LOUD = ['ok', 'todo', 'ready', 'live', 'wait', 'bad'];
@@ -135,16 +136,20 @@ const lines = (links, w, h) => html`<svg class="wf-links" width="${w}" height="$
 function dots(links) {
   if (!moves()) return '';
   const live = links.filter((l) => l.kind === 'live');
-  const most = live.length > 16 ? 1 : 5;
+  const most = live.length > 16 ? 1 : live.length > 6 ? 2 : 3;
   return live.flatMap((l) => {
     const long = once(`long:${l.d}`, 0, () => lengthOf(l.d));
-    const n = Math.max(1, Math.min(most, Math.round(long / 90)));
-    const time = Math.max(0.9, long / 72);
-    return Array.from({ length: n }, (_, i) => html`<i class="wf-dot" data-key="dot-${l.key}-${i}" style="offset-path:path('${l.d}');animation-duration:${time.toFixed(2)}s;animation-delay:-${((time * i) / n).toFixed(2)}s${l.v ? `;--glow:var(--${l.v}-glow)` : ''}"></i>`);
+    const n = Math.max(1, Math.min(most, Math.round(long / 110)));
+    // canvas.js sends them on their way.
+    return Array.from({ length: n }, (_, i) => html`<i class="wf-dot" data-key="dot-${l.key}-${i}" data-d="${l.d}" data-part="${(i / n).toFixed(2)}"${l.v ? raw(` style="--glow:var(--${l.v}-glow)"`) : ''}></i>`);
   });
 }
 
-const put = (id, b, content, klass = '') => html`<div class="${cls('wf-n', klass)}" data-key="n-${id}" data-node="${id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px">${content}</div>`;
+const place = (b) => raw(` style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"`);
+/** A node inside another one, which is drawn with it. */
+const spot = (id, b, content) => html`<div class="wf-n" data-key="n-${id}" data-node="${id}"${place(b)}>${content}</div>`;
+/** A node of the picture. It is drawn again only when it says something else. */
+const put = (id, b, content, klass = '') => same(`n-${id}`, html`<div class="${cls('wf-n', klass)}" data-node="${id}"${place(b)}>${content}</div>`);
 
 /** The arrows of a layout, with what they say. */
 function drawn(layout, say, { cut = false } = {}) {
@@ -261,8 +266,8 @@ function fullMark(mission, f) {
   return html`<div class="${cls('mf', `is-${mission.status}`, { redoing: mission.redoing })}">${N.missionHead(mission)}
     ${f.inner.h ? html`<div class="mf-in" style="left:${f.dx}px;top:${N.HEAD.h}px;width:${f.inner.w}px;height:${f.inner.h}px">
       ${lines(links, f.inner.w, f.inner.h)}${dots(links)}
-      ${tasks.map((t) => put(t.id, at.get(t.id), N.taskStrip(t, mission)))}
-      ${planning ? GHOSTS.slice(0, 2).map((id) => put(`${mission.id}:${id}`, at.get(id), N.ghost('strip'))) : ''}
+      ${tasks.map((t) => spot(t.id, at.get(t.id), N.taskStrip(t, mission)))}
+      ${planning ? GHOSTS.slice(0, 2).map((id) => spot(`${mission.id}:${id}`, at.get(id), N.ghost('strip'))) : ''}
     </div>` : ''}</div>`;
 }
 
@@ -325,12 +330,12 @@ function smallFrame(mission) {
 
 function smallMark(mission, f) {
   // Finished work hardly changes: as long as it does not, the page skips it.
-  const sign = `${serial(mission)}.${f.tasks.map(serial).join('.')}.${ui.taskId && f.tasks.some((t) => t.id === ui.taskId) ? ui.taskId : ''}`;
+  const sign = `${isVi() ? 'v' : 'e'}.${serial(mission)}.${f.tasks.map(serial).join('.')}.${ui.taskId && f.tasks.some((t) => t.id === ui.taskId) ? ui.taskId : ''}`;
   return once(`sm:${mission.id}`, sign, () => {
     const { at, groups, links, w, h } = f.inner;
     return html`<div class="mp" data-static="${sign}">${N.pastHead(mission)}
       ${f.tasks.length
-        ? html`<div class="mf-in" style="left:${f.dx}px;top:${f.dy}px;width:${w}px;height:${h}px">${groups.map((g) => html`<i class="mp-step" style="left:${g.x}px;top:${g.y}px;width:${g.w}px;height:${g.h}px"></i>`)}${lines(links, w, h)}${f.tasks.map((t) => put(t.id, at.get(t.id), N.taskDot(t, mission)))}</div>`
+        ? html`<div class="mf-in" style="left:${f.dx}px;top:${f.dy}px;width:${w}px;height:${h}px">${groups.map((g) => html`<i class="mp-step" style="left:${g.x}px;top:${g.y}px;width:${g.w}px;height:${g.h}px"></i>`)}${lines(links, w, h)}${f.tasks.map((t) => spot(t.id, at.get(t.id), N.taskDot(t, mission)))}</div>`
         : ''}</div>`;
   });
 }
@@ -363,6 +368,8 @@ function sheet() {
     const [before, end] = points.slice(-2);
     out.links.push({ key, d: road(points), kind, v: '', tip: tip(...end, Math.abs(before[1] - end[1]) < 0.5) });
   };
+  /** A line that holds things together and leads nowhere. */
+  out.rail = (key, points, kind) => out.links.push({ key, d: road(points), kind, v: '' });
   return out;
 }
 /** Down to a height between the two, across, and down into the other. */
@@ -486,6 +493,113 @@ function lineBranch(thread, missions, how, root) {
   };
 }
 
+// ---------------------------------------------------------------- very many missions as four lanes
+
+/** The room in and between lanes, how many columns they may have together, and how wide those are. */
+const LANE = { fork: 48, head: 44, first: 22, gap: 12, beside: 16, side: 36, more: 36, most: 10, slim: 228, wide: 304 };
+/** How many missions a lane shows: on the page of its line, and on its project's. Of the finished ones as many as the other lanes leave room for. */
+const ON_LINE = { need: 48, run: 50, held: 24 };
+const ON_PROJECT = { need: 6, run: 8, held: 3, ok: 3 };
+/** What was looked for and found is all on show, unless that is half of the line. */
+const FOUND = 60;
+const capsOf = (found, wanted, usual) => (ui.flowAll || (wanted && found.length <= FOUND) ? ALL : wanted ? ON_LINE : usual);
+const ALL = {};
+/** What the way down a lane looks like. */
+const RAIL = { need: 'wait', run: 'ready', held: 'todo', ok: 'ok' };
+
+/** Cards one after the other, each into the column that is the shortest so far. */
+function stacked(heights, n) {
+  const high = Array(n).fill(0);
+  const at = heights.map((h) => {
+    const c = high.indexOf(Math.min(...high));
+    const y = high[c];
+    high[c] += h + LANE.gap;
+    return { c, y };
+  });
+  return { at, n, h: Math.max(LANE.gap, ...high) - LANE.gap };
+}
+
+/**
+ * A line with very many missions: a branch for each lane, in columns below its name.
+ * @param caps  how many missions a lane shows; without a number for the finished ones they fill what the others leave
+ * @param view  the window, when they have all of it: then the columns are as wide as it lets them be, and nothing has to shrink
+ */
+function laneBranch(thread, missions, caps, root, view = null) {
+  const lanes = lanesOf(missions).map((lane) => {
+    const n = caps[lane.id] ?? (lane.id === 'ok' && caps !== ALL ? 0 : Infinity);
+    // One more than there is room for takes no more room than the box that would say so.
+    const cards = lane.missions.slice(0, n && lane.missions.length <= n + 1 ? undefined : n || 160);
+    return { ...lane, cards, heights: cards.map((m) => N.cardHigh(m, lane.id)), fill: n === 0, total: lane.missions.length };
+  });
+  const id = `line-${thread.id}`;
+  // Finished ones alone fill the window in both directions.
+  const alone = lanes.length === 1 && lanes[0].fill;
+  const rest = (lane, shown) => (lane.total > shown ? LANE.gap + LANE.more : 0);
+
+  /** @param card  how wide a column is, where there is no window to go by */
+  function shape(columns, card) {
+    const stacks = lanes.map((lane, i) => (lane.fill ? null : stacked(lane.heights, columns[i])));
+    const long = Math.max(...lanes.map((lane, i) => (stacks[i] ? stacks[i].h + rest(lane, lane.cards.length) : 0)));
+    lanes.forEach((lane, i) => {
+      if (stacks[i]) return;
+      const space = Math.max(long, (view?.h || 0) - root.h - LANE.fork - LANE.head - LANE.first, 5 * (N.LOW.h + LANE.gap));
+      const rows = (h) => Math.max(1, Math.floor((h + LANE.gap) / (N.LOW.h + LANE.gap)));
+      const all = lane.total <= rows(space) * columns[i];
+      stacks[i] = stacked(lane.heights.slice(0, (all ? rows(space) : rows(space - LANE.gap - LANE.more)) * columns[i]), columns[i]);
+    });
+    const n = columns.reduce((a, b) => a + b, 0);
+    const between = (lanes.length - 1) * LANE.side + (n - lanes.length) * LANE.beside;
+    const w = card || Math.max(LANE.slim, Math.min(LANE.wide, Math.floor((view.w - between) / n)));
+    const own = stacks.map((s) => s.n * (w + LANE.beside) - LANE.beside);
+    const inner = n * w + between;
+    const tall = Math.max(...stacks.map((s, i) => s.h + rest(lanes[i], s.at.length)));
+    return { w: Math.max(root.w, inner), h: root.h + LANE.fork + LANE.head + LANE.first + tall, inner, own, stacks, card: w, cost: (alone ? (LANE.most - n) * 0.02 : 0) + (card ? (N.CARD.w - card) / 1200 : 0) };
+  }
+
+  return {
+    hidden: 0,
+    sign: `lanes${root.w}x${root.h}:${Boolean(view)}:${lanes.map((l) => `${l.id}${l.total}${l.fill ? 'f' : ''}[${l.heights}]`).join(';')}`,
+    shapes() {
+      const columns = lanes.map(() => 1);
+      const all = () => (view ? [shape(columns)] : [N.CARD.w, 244, LANE.slim].map((w) => shape(columns, w)));
+      const out = all();
+      for (let sum = lanes.length; sum < LANE.most; sum += 1) {
+        // The next column goes to the longest lane that has something to put into it.
+        const { stacks } = out.at(-1);
+        const able = lanes.map((_, i) => i).filter((i) => (alone || !lanes[i].fill) && stacks[i].at.length > columns[i]);
+        if (!able.length) break;
+        columns[able.reduce((a, b) => (stacks[b].h > stacks[a].h ? b : a))] += 1;
+        out.push(...all());
+      }
+      return out;
+    },
+    draw(out, s, x, y) {
+      const axis = x + s.w / 2;
+      const foot = y + root.h;
+      const top = foot + LANE.fork;
+      const first = top + LANE.head + LANE.first;
+      out.put(id, { x: axis - root.w / 2, y, w: root.w, h: root.h }, root.mark);
+      let left = axis - s.inner / 2;
+      lanes.forEach((lane, i) => {
+        const { at, n, h } = s.stacks[i];
+        const w = s.own[i];
+        const name = `lane-${lane.id}-${thread.id}`;
+        out.link(`${id}>${name}`, fall(axis, foot, left + w / 2, top, foot + LANE.fork / 2), lane.kind);
+        out.put(name, { x: left, y: top, w, h: LANE.head }, N.laneHead(thread, lane, lane.total));
+        const middle = (c) => left + c * (s.card + LANE.beside) + s.card / 2;
+        const last = Array(n).fill(-1);
+        at.forEach(({ c, y: down }) => (last[c] = down));
+        last.forEach((down, c) => down >= 0 && out.rail(`${name}/${c}`, [[middle(c), top + LANE.head], [middle(c), first + down]], RAIL[lane.id]));
+        at.forEach(({ c, y: down }, k) => out.put(lane.cards[k].id, { x: middle(c) - s.card / 2, y: first + down, w: s.card, h: lane.heights[k], lane: lane.id }, N.missionCard(lane.cards[k], lane.id), 'leaf'));
+        this.hidden += lane.total - at.length;
+        if (lane.total > at.length) out.put(`more-${lane.id}-${thread.id}`, { x: left, y: first + h + LANE.gap, w, h: LANE.more }, N.laneMore(thread, lane, lane.total - at.length));
+        left += w + LANE.side;
+      });
+      return [{ id, kind: lanes.some((l) => l.id === 'run') ? 'live' : lanes.some((l) => l.id === 'need') ? 'wait' : 'ok', way: [[axis, y]] }];
+    },
+  };
+}
+
 const HANG = { rail: 22, side: 24, gap: 16 };
 /** Boxes that stand still, under each other on a rail, in one column or a few. @param boxes [{ id, w, h, mark }] */
 function hangBranch(boxes) {
@@ -507,20 +621,25 @@ function hangBranch(boxes) {
   };
 }
 
+/** How well a picture reads that is as wide as the window and is rolled down: small words count against it, and so does every further window of height. */
+const ease = (zoom, windows) => (zoom * Math.min(1, zoom / READ)) ** 2 / (1 + 0.25 * Math.max(0, windows - 1));
+
 /**
  * The branches beside each other below what they belong to, in one tier or, when there are many, in a few:
  * every branch as narrow as it can be without being taller than the tier, at the height that shows all of it largest.
  */
-function compose(lead, branches, view) {
+function compose(lead, branches, view, tall = false) {
   const shapes = branches.map((b) => b.shapes());
   const heights = [...new Set(shapes.flat().map((s) => s.h))].sort((a, b) => a - b);
   const tries = heights.length > 28 ? Array.from({ length: 28 }, (_, i) => heights[Math.round((i * (heights.length - 1)) / 27)]) : heights;
   const least = (list, by) => list.reduce((a, b) => (by(b) < by(a) ? b : a));
   let best = null;
-  for (const high of tries) {
+  // Among the shapes that are low enough: the narrowest, or the one that costs the reader the least.
+  const wishes = [(s) => s.w * (1 + s.cost), (s) => s.cost * 1e4 + s.w];
+  for (const [high, wish] of tries.flatMap((h) => wishes.map((by) => [h, by]))) {
     const picked = shapes.map((list) => {
       const fits = list.filter((s) => s.h <= high);
-      return fits.length ? least(fits, (s) => s.w * (1 + s.cost)) : least(list, (s) => s.h * 1e4 + s.w);
+      return fits.length ? least(fits, wish) : least(list, (s) => s.h * 1e4 + s.w);
     });
     const cost = picked.reduce((sum, s) => sum + s.cost, 0) / picked.length;
     for (let n = 1; n <= Math.min(6, picked.length); n += 1) {
@@ -533,8 +652,8 @@ function compose(lead, branches, view) {
       const wide = Math.max(...tiers.map((t) => t.w));
       const w = Math.max(lead?.w || 0, rail + wide);
       const h = (lead ? lead.h + GAP.lead : 0) + tiers.reduce((sum, t) => sum + t.h + GAP.tier, -GAP.tier);
-      const zoom = zoomOf(view, { w, h });
-      const worth = zoom * 0.95 ** (n - 1) * (1 - cost);
+      const zoom = tall ? Math.min(1, view.w / w) : zoomOf(view, { w, h });
+      const worth = (tall ? ease(zoom, (h * zoom) / view.h) : zoom) * 0.95 ** (n - 1) * (1 - cost);
       if (!best || worth > best.worth + 1e-9) best = { picked, tiers, rail, wide, w, h, zoom, worth };
     }
   }
@@ -575,14 +694,15 @@ function treePicture(lead, branches, s) {
  * The richest way of folding at which all of it is still easy to read. When none is, the richest of those
  * that are about as large as can be: a tall mission sets the size then, and folding more would not help.
  * @param ways  from the richest to the poorest: { branches, how }
+ * @param tall  whether the picture may be higher than the window
  */
-function choose(id, ways, lead) {
+function choose(id, ways, lead, tall = false) {
   const view = room();
   const tried = [];
   for (const way of ways) {
     const { branches, how } = way;
     const sign = `${view.w}x${view.h}|${branches.map((b) => b.sign).join('/')}`;
-    const s = { ...once(`tree:${id}:${how}`, sign, () => compose(lead, branches, view)), ...way };
+    const s = { ...once(`tree:${id}:${how}`, sign, () => compose(lead, branches, view, tall)), ...way };
     if (s.zoom >= GOOD) return s;
     tried.push(s);
   }
@@ -591,7 +711,7 @@ function choose(id, ways, lead) {
 }
 
 const oldest = (missions) => [...missions].reverse();
-const LOOSE = { id: 'loose', title: 'Chưa thuộc luồng nào' };
+const LOOSE = { id: 'loose', get title() { return t('No thread', 'Chưa thuộc luồng nào'); } };
 const live = (missions) => missions.flatMap((m) => tasksOf(m.id).filter((t) => t.status === 'running').map((t) => t.id));
 
 /** More empty lines than this say nothing new, and go behind one box. */
@@ -606,11 +726,16 @@ function projectPicture(project) {
   const lead = { id: 'project', ...N.PROJECT, mark: N.projectBox(project) };
   if (!threads.length && !loose.length) return emptyPicture(project, lead);
 
-  const lanes = [...threads.map((thread) => ({ thread, missions: oldest(missionsOfThread(thread.id)) })), ...(loose.length ? [{ thread: LOOSE, missions: oldest(loose), loose: true }] : [])];
-  const busy = (l) => l.missions.some((m) => !isDone(m)) || ui.open.has(`past:${l.thread.id}`) || l.loose;
-  const root = (l) => ({ ...N.LINE, mark: l.loose ? N.looseBox(l.missions) : N.lineBox(l.thread) });
+  const wanted = findOf(project.id);
+  const found = [...threads.map((thread) => ({ thread, all: missionsOfThread(thread.id) })), ...(loose.length ? [{ thread: LOOSE, all: loose, loose: true }] : [])].map((l) => ({ ...l, many: crowded(l.all), missions: oldest(matching(l.all, wanted)) }));
+  // While something is looked for, only the lines that have it are there.
+  const lanes = wanted ? found.filter((l) => l.missions.length) : found;
+  if (!lanes.length) return nonePicture(wanted, lead);
+  const busy = (l) => wanted || l.missions.some((m) => !isDone(m)) || ui.open.has(`past:${l.thread.id}`) || l.loose;
+  const root = (l) => ({ ...N.LINE, mark: l.loose ? N.looseBox(l.all) : N.lineBox(l.thread) });
+  const branch = (l, how) => (l.many ? laneBranch(l.thread, l.missions, capsOf(l.missions, wanted, ON_PROJECT), root(l)) : lineBranch(l.thread, l.missions, how, root(l)));
   const quiet = (thread) => ({ id: `line-${thread.id}`, ...N.LINE, mark: N.lineBox(thread, { more: missionsOfThread(thread.id).length }) });
-  const many = blank.length > EMPTY;
+  const many = blank.length > EMPTY && !wanted;
   const open = many && ui.open.has(`empty:${project.id}`);
   const none = { id: 'line-empty', ...N.LINE, mark: N.emptyBox({ project: project.id, n: blank.length, open }) };
   const aside = !many ? [] : ui.flowAll ? blank.map(quiet) : [...(open ? blank.map(quiet) : []), none];
@@ -618,25 +743,43 @@ function projectPicture(project) {
   const way = (how, whole) => {
     const still = [...(whole ? [] : drawn.filter((l) => !busy(l)).map((l) => quiet(l.thread))), ...aside];
     return {
-      branches: [...drawn.filter((l) => whole || busy(l)).map((l) => lineBranch(l.thread, l.missions, how, root(l))), ...(still.length ? [hangBranch(still)] : [])],
+      branches: [...drawn.filter((l) => whole || busy(l)).map((l) => branch(l, how)), ...(still.length ? [hangBranch(still)] : [])],
       how: `${how.full ? 'f' : ''}${how.keep}${whole ? 'a' : ''}`,
       folds: still.length > 0,
     };
   };
   // Worked out one after the other, and only as far as needed: the richest picture that is still easy to read.
+  const tall = drawn.some((l) => l.many && busy(l));
   function* ways() {
     if (ui.flowAll) return yield way({ keep: Infinity }, true);
+    if (tall) return yield way({ keep: 3 }, false);
     yield way({ full: true, keep: Infinity }, true);
     for (const keep of [Infinity, 6, 3, 1]) yield way({ keep }, true);
     for (const keep of [3, 2, 1, 0]) yield way({ keep }, false);
     return undefined;
   }
-  const s = choose(`p:${project.id}`, ways(), lead);
-  return { ...treePicture(lead, s.branches, s), edges: [], live: live(all.filter((m) => !isDone(m))), folds: s.folds || s.branches.some((b) => b.hidden) };
+  const s = choose(`p:${project.id}${wanted}`, ways(), lead, tall);
+  return { ...treePicture(lead, s.branches, s), edges: [], live: live(all.filter((m) => !isDone(m))), folds: s.folds || s.branches.some((b) => b.hidden), tall };
+}
+
+/** What is left when nothing has the words that are looked for. */
+function nonePicture(words, lead) {
+  const branches = [hangBranch([{ id: 'none', ...N.NONE, kind: 'todo', mark: N.noneBox(words) }])];
+  return { ...treePicture(lead, branches, compose(lead, branches, room())), edges: [], live: [], folds: false };
 }
 
 function linePicture(thread) {
-  const missions = oldest(missionsOfThread(thread.id));
+  const all = missionsOfThread(thread.id);
+  const missions = oldest(all);
+  if (crowded(all)) {
+    const words = findOf(thread.id);
+    const found = matching(all, words);
+    const root = { id: `line-${thread.id}`, ...N.ROOT, mark: N.lineRoot(thread, lanesOf(all)) };
+    if (!found.length) return nonePicture(words, root);
+    const branch = laneBranch(thread, found, capsOf(found, words, ON_LINE), root, room());
+    const s = choose(`l:${thread.id}${words}`, [{ branches: [branch], how: 'lanes' }], null, true);
+    return { ...treePicture(null, [branch], s), edges: [], live: live(found.filter((m) => !isDone(m))), folds: branch.hidden > 0, tall: true };
+  }
   const root = { ...N.ROOT, mark: N.lineRoot(thread) };
   function* ways() {
     const way = (how) => ({ branches: [lineBranch(thread, missions, how, root)], how: `${how.full ? 'f' : ''}${how.keep}` });
@@ -649,7 +792,10 @@ function linePicture(thread) {
   return { ...treePicture(null, s.branches, s), edges: [], live: live(missions.filter((m) => !isDone(m))), folds: s.branches[0].hidden > 0 };
 }
 
-export const EXAMPLES = ['Đọc dự án và liệt kê 5 chỗ nên sửa trước, chưa sửa gì', 'Viết test cho phần chưa có test', 'Cập nhật README theo mã hiện tại'];
+export const EXAMPLES = bi(
+  ['Read the project and list 5 things to fix first, without editing anything', 'Write tests for untested parts', 'Update the README to match the current code'],
+  ['Đọc dự án và liệt kê 5 chỗ nên sửa trước, chưa sửa gì', 'Viết test cho phần chưa có test', 'Cập nhật README theo mã hiện tại'],
+);
 /** A project nothing was asked in yet: what a first request may look like. */
 function emptyPicture(project, lead) {
   const branches = [hangBranch(EXAMPLES.map((text, i) => ({ id: `try-${i}`, ...N.TRY, kind: 'todo', mark: N.tryBox(project, text) })))];
@@ -659,14 +805,15 @@ function emptyPicture(project, lead) {
 // ---------------------------------------------------------------- what lies over the picture
 
 const CHIPS = [
-  ['need', 'cần bạn', 'bang', 'tone-warn'],
-  ['run', 'đang chạy', 'spinner', ''],
-  ['held', 'chờ', 'clock', ''],
-  ['ok', 'xong', 'check', 'tone-ok'],
+  ['need', 'needs you', 'cần bạn', 'bang', 'tone-warn'],
+  ['run', 'running', 'đang chạy', 'spinner', ''],
+  ['held', 'waiting', 'chờ', 'clock', ''],
+  ['ok', 'done', 'xong', 'check', 'tone-ok'],
 ];
 
-/** How many tasks are in which state. A click goes from one of them to the next. */
-export function groupsOf(missions) {
+/** How many tasks are in which state, or, where missions stand in lanes, how many missions. A click goes from one of them to the next. */
+export function groupsOf(missions, { whole = false } = {}) {
+  if (whole) return { need: [], run: [], held: [], ok: [], ...Object.fromEntries(lanesOf(missions).map((l) => [l.id, l.missions.map((m) => m.id)])) };
   const ids = new Set(missions.map((m) => m.id));
   const groups = { need: attention().filter((a) => ids.has(a.mission.id)).map((a) => a.task?.id || a.mission.id), run: [], held: [], ok: [] };
   for (const m of missions) {
@@ -679,35 +826,41 @@ export function groupsOf(missions) {
   return groups;
 }
 
-export const chips = (groups) => html`<div class="wf-chips" role="group" aria-label="Tìm việc theo trạng thái">${CHIPS.filter(([id]) => groups[id].length).map(
-  ([id, label, sign, tone]) => html`<button type="button" class="wf-chip" data-key="chip-${id}" data-action="flow-next" data-kind="${id}" title="${groups[id].length} việc ${label}. Bấm để tới từng việc">${icon(sign, `s ${tone}`)}<b>${groups[id].length}</b><span>${label}</span></button>`,
+export const chips = (groups) => html`<div class="wf-chips" role="group" aria-label="${t('Filter tasks by status', 'Tìm việc theo trạng thái')}">${CHIPS.filter(([id]) => groups[id].length).map(
+  ([id, en, vi, sign, tone]) => {
+    const label = t(en, vi);
+    return html`<button type="button" class="wf-chip" data-key="chip-${id}" data-action="flow-next" data-kind="${id}" title="${t(`${groups[id].length} ${label}. Click to jump to each`, `${groups[id].length} ${label}. Bấm để tới từng cái`)}">${icon(sign, `s ${tone}`)}<b>${groups[id].length}</b><span>${label}</span></button>`;
+  },
 )}</div>`;
+
+/** The box to look for a mission in, where there are many. @param at  the project or the line of work */
+export const finder = (at) => html`<label class="${cls('wf-find', { on: findOf(at) })}">${icon('search')}<input type="text" data-input="find" data-keydown="find-key" data-at="${at}" value="${findOf(at)}" placeholder="${t('Search missions', 'Tìm nhiệm vụ')}" aria-label="${t('Search missions', 'Tìm nhiệm vụ')}" spellcheck="false" autocomplete="off" />${findOf(at) ? html`<button type="button" data-action="find-clear" title="${t('Clear search (Esc)', 'Bỏ tìm (Esc)')}" aria-label="${t('Clear search', 'Bỏ tìm')}">${icon('x', 's')}</button>` : ''}</label>`;
 
 const tool = (action, sign, title, { on = null, data = {}, label = '' } = {}) => html`<button type="button" class="${cls('wf-tool', { on })}" data-action="${action}"${raw(Object.entries(data).map(([k, v]) => ` data-${k}="${v}"`).join(''))} title="${title}" aria-label="${title}"${on === null ? '' : raw(` aria-pressed="${on ? 'true' : 'false'}"`)}>${icon(sign)}${label ? html`<span>${label}</span>` : ''}</button>`;
 
 function tools(p, mission) {
   return html`<div class="wf-tools">
-    ${p.folds || (ui.flowAll && !mission) ? segmented([['0', 'Gọn', 'Gập nhiệm vụ đã xong để phần còn lại dễ đọc'], ['1', 'Tất cả', 'Hiện mọi nhiệm vụ và mọi việc']], ui.flowAll ? '1' : '0', 'flow-all', {}, { small: true }) : ''}
-    ${p.live.length || ui.follow ? tool('flow-follow', 'target', ui.follow ? 'Thôi bám theo' : 'Giữ việc đang chạy trong tầm nhìn', { on: ui.follow, label: 'Bám theo' }) : ''}
-    ${tool('flow-full', ui.full ? 'shrink' : 'expand', ui.full ? 'Thu lại (Esc)' : 'Toàn màn hình')}
+    ${p.folds || (ui.flowAll && !mission) ? segmented([['0', t('Compact', 'Gọn'), t('Collapse finished missions so the rest is easier to read', 'Gập nhiệm vụ đã xong để phần còn lại dễ đọc')], ['1', t('All', 'Tất cả'), t('Show all missions and tasks', 'Hiện mọi nhiệm vụ và mọi việc')]], ui.flowAll ? '1' : '0', 'flow-all', {}, { small: true }) : ''}
+    ${p.live.length || ui.follow ? tool('flow-follow', 'target', ui.follow ? t('Stop following', 'Thôi bám theo') : t('Keep running work in view', 'Giữ việc đang chạy trong tầm nhìn'), { on: ui.follow, label: t('Follow', 'Bám theo') }) : ''}
+    ${tool('flow-full', ui.full ? 'shrink' : 'expand', ui.full ? t('Exit fullscreen (Esc)', 'Thu lại (Esc)') : t('Fullscreen', 'Toàn màn hình'))}
   </div>`;
 }
 
 const MINI = { w: 176, h: 112 };
-/** All of the picture in small. It is there only while some of it is out of sight. */
-function smallMap(view, at) {
+const ON_MAP = { need: 'wait', run: 'run', held: 'node', ok: 'ok' };
+/** All of the picture in small. It is there only while some of it is out of sight; canvas.js puts the window on it. */
+function smallMap(at) {
   const s = Math.min(MINI.w / scene.w, MINI.h / scene.h);
-  const look = eye(view);
   const rects = [...at].map(([id, b]) => {
     const task = state.tasks.get(id);
     const mission = state.missions.get(id);
-    const kind = task ? N.lookOf(task).kind : mission ? (isDone(mission) ? 'box' : `box m-${missionKind(mission)}`) : b.holds ? 'box' : 'node';
+    const kind = b.lane ? ON_MAP[b.lane] : task ? N.lookOf(task).kind : mission ? (isDone(mission) ? 'box' : `box m-${missionKind(mission)}`) : b.holds ? 'box' : 'node';
     return `<rect class="m-${kind}" x="${Math.round(b.x)}" y="${Math.round(b.y)}" width="${Math.round(b.w)}" height="${Math.round(b.h)}" rx="${Math.min(10, b.h / 4)}"/>`;
   });
-  return html`<div class="wf-mini" id="wf-mini" title="Kéo để di chuyển"${attr('data-off', !partly(view))}><svg viewBox="0 0 ${scene.w} ${scene.h}" width="${Math.max(24, Math.round(scene.w * s))}" height="${Math.max(16, Math.round(scene.h * s))}" preserveAspectRatio="none">${raw(rects.join(''))}<rect id="wf-eye" x="${look.x}" y="${look.y}" width="${look.width}" height="${look.height}" /></svg></div>`;
+  return same('mini', html`<div class="wf-mini" id="wf-mini" title="${t('Drag to pan', 'Kéo để di chuyển')}" data-off><svg viewBox="0 0 ${scene.w} ${scene.h}" width="${Math.max(24, Math.round(scene.w * s))}" height="${Math.max(16, Math.round(scene.h * s))}" preserveAspectRatio="none">${raw(rects.join(''))}<rect id="wf-eye" /></svg></div>`);
 }
 
-const zoom = (view) => html`<div class="wf-zoom" role="group" aria-label="Thu phóng">${tool('flow-zoom', 'minus', 'Thu nhỏ (phím −)', { data: { by: -1 } })}<button type="button" class="wf-percent" id="wf-percent" data-action="flow-zoom" data-by="0" title="Về đúng cỡ 100% (phím 0)">${Math.round(view.k * 100)}%</button>${tool('flow-zoom', 'plus', 'Phóng to (phím +)', { data: { by: 1 } })}${tool('flow-fit', 'fit', 'Vừa khung (phím F)')}</div>`;
+const zoom = (view) => html`<div class="wf-zoom" role="group" aria-label="${t('Zoom', 'Thu phóng')}">${tool('flow-zoom', 'minus', t('Zoom out (−)', 'Thu nhỏ (phím −)'), { data: { by: -1 } })}<button type="button" class="wf-percent" id="wf-percent" data-action="flow-zoom" data-by="0" title="${t('Reset to 100% (0)', 'Về đúng cỡ 100% (phím 0)')}">${Math.round(view.k * 100)}%</button>${tool('flow-zoom', 'plus', t('Zoom in (+)', 'Phóng to (phím +)'), { data: { by: 1 } })}${tool('flow-fit', 'fit', t('Fit to view (F)', 'Vừa khung (phím F)'))}</div>`;
 
 /** It hangs beside its node or its arrow, outside the picture, so it has its own size at any zoom. */
 function hanging(view, { at, links }) {
@@ -732,22 +885,28 @@ function here(mission) {
   const thread = mission ? state.threads.get(mission.threadId) : state.threads.get(ui.route.threadId);
   const project = state.workspaces.get(ui.route.workspaceId);
   const up = mission && thread ? threadHash(thread) : mission || thread ? `#/w/${project.id}` : '#/';
-  return html`<div class="wf-here"><a class="wf-tool" href="${up}" title="Lên một cấp" aria-label="Lên một cấp">${icon('back')}</a><b class="clip">${mission?.title || thread?.title || project.name}</b></div>`;
+  return html`<div class="wf-here"><a class="wf-tool" href="${up}" title="${t('Up one level', 'Lên một cấp')}" aria-label="${t('Up one level', 'Lên một cấp')}">${icon('back')}</a><b class="clip">${mission?.title || thread?.title || project.name}</b></div>`;
 }
 
-/** @param box  what stands in the middle at the bottom: where work is given, or said to the team */
-function windowMark(id, label, picture, { missions, mission = null, box = '' }) {
-  Object.assign(scene, { id, shown: true, w: Math.ceil(picture.w), h: Math.ceil(picture.h), at: picture.at, edges: picture.edges, live: picture.live, mission: mission?.id || null, groups: groupsOf(missions) });
+/**
+ * @param box   what stands in the middle at the bottom: where work is given, or said to the team
+ * @param find  the project or the line of work whose missions can be looked for by name
+ */
+function windowMark(id, label, picture, { missions, mission = null, box = '', find = '' }) {
+  // What runs is followed by its task, or by its mission where that is one card.
+  const running = [...new Set(picture.live.map((x) => (picture.at.has(x) ? x : state.tasks.get(x)?.missionId)))];
+  Object.assign(scene, { id, shown: true, tall: Boolean(picture.tall), w: Math.ceil(picture.w), h: Math.ceil(picture.h), at: picture.at, edges: picture.edges, live: running, mission: mission?.id || null, groups: groupsOf(missions, { whole: picture.tall }) });
   const view = viewOf(id);
   const { lod, style } = windowLook(view);
-  return html`<section class="${cls('wf', { still: !moves() })}" id="wf" data-key="wf-${id}" data-lod="${lod}" style="${style}" tabindex="0" aria-label="${label}">
-    <div class="wf-view"><div class="wf-stage" id="wf-stage" style="${stageLook(view)}">
-      ${lines(picture.links, scene.w, scene.h)}${dots(picture.links)}
+  return html`<section class="${cls('wf', { still: !moves(), moving: view.going })}" id="wf" data-key="wf-${id}" data-lod="${lod}" style="${style}" tabindex="0" aria-label="${label}">
+    <div class="wf-view"><div class="${cls('wf-grid', { panning: panning() })}" id="wf-grid" style="${gridLook(view)}"></div><div class="wf-stage" id="wf-stage" style="${stageLook(view)}">
+      ${same('links', lines(picture.links, scene.w, scene.h))}${dots(picture.links)}
       ${picture.marks}
       <svg class="wf-links wf-over" width="${scene.w}" height="${scene.h}" aria-hidden="true"><path id="wf-draft" /></svg>
     </div></div>
-    <div class="wf-top wf-float"><div class="wf-left">${ui.full ? here(mission) : ''}${chips(scene.groups)}</div>${tools(picture, mission)}</div>
-    <div class="wf-foot wf-float" id="wf-foot"><div class="wf-corner">${smallMap(view, picture.at)}</div><div class="wf-box">${box}</div><div class="wf-corner end">${zoom(view)}</div></div>
+    <div class="wf-top wf-float"><div class="wf-left">${ui.full ? here(mission) : ''}${chips(scene.groups)}${find ? finder(find) : ''}</div>${tools(picture, mission)}</div>
+    ${picture.tall ? html`<div class="wf-bar wf-float" id="wf-bar" title="${t('Drag to scroll', 'Kéo để cuộn')}"><i style="${thumbLook(view)}"></i></div>` : ''}
+    <div class="wf-foot wf-float" id="wf-foot"><div class="wf-corner">${smallMap(picture.at)}</div><div class="wf-box">${box}</div><div class="wf-corner end">${zoom(view)}</div></div>
     ${hanging(view, picture)}
   </section>`;
 }
@@ -755,6 +914,6 @@ function windowMark(id, label, picture, { missions, mission = null, box = '' }) 
 /** Below this the picture would be a stamp: the same tree then runs down the page. */
 export const narrow = () => page.w < 720;
 
-export const projectFlow = (project, box) => windowMark(`p:${project.id}`, `Workflow của dự án ${project.name}`, projectPicture(project), { missions: missionsOf(project.id), box });
-export const lineFlow = (thread, box) => windowMark(`t:${thread.id}`, `Workflow của luồng ${thread.title}`, linePicture(thread), { missions: missionsOfThread(thread.id), box });
-export const missionFlow = (mission, box) => windowMark(`m:${mission.id}`, `Workflow của nhiệm vụ ${mission.title}`, missionPicture(mission), { missions: [mission], mission, box });
+export const projectFlow = (project, box) => windowMark(`p:${project.id}`, t(`Workflow for project ${project.name}`, `Workflow của dự án ${project.name}`), projectPicture(project), { missions: matching(missionsOf(project.id), findOf(project.id)), box, find: crowded(missionsOf(project.id)) && project.id });
+export const lineFlow = (thread, box) => windowMark(`t:${thread.id}`, t(`Workflow for thread ${thread.title}`, `Workflow của luồng ${thread.title}`), linePicture(thread), { missions: matching(missionsOfThread(thread.id), findOf(thread.id)), box, find: crowded(missionsOfThread(thread.id)) && thread.id });
+export const missionFlow = (mission, box) => windowMark(`m:${mission.id}`, t(`Workflow for mission ${mission.title}`, `Workflow của nhiệm vụ ${mission.title}`), missionPicture(mission), { missions: [mission], mission, box });

@@ -2,23 +2,28 @@
 // rows stand on the home page and on a project's own page; the bell in the top bar has the short form.
 import { cls, html } from '../dom.js';
 import { commandOf, fmtAgo } from '../format.js';
+import { t } from '../i18n.js';
 import { state, ui } from '../store.js';
 import { connectLink } from './accounts.js';
 import { button, mark } from './parts.js';
 
+const l = (en, vi) => ({ toString: () => t(en, vi) });
+
 /** Why something waits for the user: [in words, tone, sign]. */
 export const WAITS = {
-  permission: ['Duyệt lệnh', 'warn', 'shield'],
-  question: ['Agent hỏi', 'warn', 'question'],
-  conflict: ['Đụng nhau khi gộp', 'warn', 'merge'],
-  rejected: ['Trưởng nhóm chưa duyệt', 'warn', 'bang'],
-  blocked: ['Bị vướng', 'warn', 'bang'],
-  limit: ['Chờ nhà cung cấp', 'warn', 'clock'],
-  failed: ['Lỗi', 'bad', 'x'],
-  review: ['Chờ duyệt', 'warn', 'flag'],
-  merge: ['Xem kết quả', 'warn', 'flag'],
-  plan: ['Chưa có kế hoạch', 'warn', 'bang'],
-  start: ['Chờ bạn cho chạy', 'idle', 'play'],
+  permission: [l('Approve command', 'Duyệt lệnh'), 'warn', 'shield'],
+  question: [l('Agent asks', 'Agent hỏi'), 'warn', 'question'],
+  stall: [l('Agent stalled', 'Agent im lặng lâu'), 'warn', 'clock'],
+  conflict: [l('Merge conflict', 'Đụng nhau khi gộp'), 'warn', 'merge'],
+  rejected: [l('Leader rejected', 'Trưởng nhóm chưa duyệt'), 'warn', 'bang'],
+  blocked: [l('Blocked', 'Bị vướng'), 'warn', 'bang'],
+  limit: [l('Waiting on provider', 'Chờ nhà cung cấp'), 'warn', 'clock'],
+  failed: [l('Failed', 'Lỗi'), 'bad', 'x'],
+  review: [l('Needs review', 'Chờ duyệt'), 'warn', 'flag'],
+  slow: [l('Check timed out', 'Kiểm quá giờ'), 'warn', 'clock'],
+  merge: [l('Review result', 'Xem kết quả'), 'warn', 'flag'],
+  plan: [l('No plan yet', 'Chưa có kế hoạch'), 'warn', 'bang'],
+  start: [l('Ready to start', 'Chờ bạn cho chạy'), 'idle', 'play'],
 };
 
 /** The two things one is most likely to do about it, right here; the title opens the rest. */
@@ -29,14 +34,17 @@ function acts(a) {
   if (a.kind === 'permission') {
     const request = a.run.pendingPermission.requestId;
     const say = (label, allow, kind) => button(label, 'permission', { kind: `small ${kind}`, data: { run: a.run.id, request, allow }, busyKey: `perm:${request}` });
-    return [say('Cho phép', 1, 'secondary'), say('Từ chối', 0, 'ghost')];
+    return [say(t('Allow', 'Cho phép'), 1, 'secondary'), say(t('Deny', 'Từ chối'), 0, 'ghost')];
   }
-  if (a.kind === 'review') return [open('Xem thay đổi', 'secondary', { tab: 'diff' }), button('Duyệt', 'approve-task', { kind: 'small ghost', data: { task: a.task.id }, busyKey: `task:${a.task.id}` })];
-  if (a.kind === 'merge' && worktree && !worktree.direct) return [button('Xem thay đổi', 'open-mission-diff', { kind: 'small secondary', data: at }), button(worktree.line ? 'Nhận vào luồng' : 'Gộp', 'ask-merge-mission', { kind: 'small ghost', data: at })];
-  if (a.kind === 'failed' && a.task) return [open('Xem lỗi'), button('Chạy lại', 'retry-task', { kind: 'small ghost', data: { task: a.task.id }, busyKey: `task:${a.task.id}` })];
-  if (a.kind === 'start') return [button('Bắt đầu', 'start-mission', { kind: 'small secondary', data: at, busyKey: `mission:${a.mission.id}` }), open('Xem kế hoạch', 'ghost')];
-  if (a.on && !a.on.provider) return [connectLink('Kết nối', 'btn small secondary'), open('Xem', 'ghost')];
-  return [open(a.kind === 'question' ? 'Trả lời' : 'Xem')];
+  if (a.kind === 'stall') return [open(t('View log', 'Xem diễn biến'), 'secondary', { tab: 'log' }), button(t('Stop run', 'Dừng lượt chạy'), 'stop-run', { kind: 'small ghost', data: { run: a.run.id }, busyKey: `stop:${a.run.id}` })];
+  if (a.kind === 'conflict' && !a.task && a.mission.mergeConflict) return [open(t('View conflict', 'Xem xung đột'), 'secondary'), button(t('Have agent merge', 'Giao agent gộp'), 'resolve-mission-merge', { kind: 'small ghost', data: at, busyKey: `merge-resolve:${a.mission.id}` })];
+  if (a.kind === 'review') return [open(t('View changes', 'Xem thay đổi'), 'secondary', { tab: 'diff' }), button(t('Approve', 'Duyệt'), 'approve-task', { kind: 'small ghost', data: { task: a.task.id }, busyKey: `task:${a.task.id}` })];
+  if (a.kind === 'merge' && worktree && !worktree.direct) return [button(t('View changes', 'Xem thay đổi'), 'open-mission-diff', { kind: 'small secondary', data: at }), button(worktree.line ? t('Accept into line', 'Nhận vào luồng') : t('Merge', 'Gộp'), 'ask-merge-mission', { kind: 'small ghost', data: at })];
+  if (a.kind === 'failed' && a.task) return [open(t('View error', 'Xem lỗi')), button(t('Retry', 'Chạy lại'), 'retry-task', { kind: 'small ghost', data: { task: a.task.id }, busyKey: `task:${a.task.id}` })];
+  if (a.kind === 'slow') return [open(t('View', 'Xem')), button(t('Re-run check', 'Chạy lại lệnh'), 'verify-mission', { kind: 'small ghost', data: at, busyKey: `verify:${a.mission.id}` })];
+  if (a.kind === 'start') return [button(t('Start', 'Bắt đầu'), 'start-mission', { kind: 'small secondary', data: at, busyKey: `mission:${a.mission.id}` }), open(t('View plan', 'Xem kế hoạch'), 'ghost')];
+  if (a.on && !a.on.provider) return [connectLink(t('Connect', 'Kết nối'), 'btn small secondary'), open(t('View', 'Xem'), 'ghost')];
+  return [open(a.kind === 'question' ? t('Reply', 'Trả lời') : t('View', 'Xem'))];
 }
 
 /** @param where  what the row says about its place: the project on the home page, the mission on a project's page */
@@ -59,6 +67,6 @@ export function asksBlock(items, part, where = projectOf) {
   const all = ui.open.has(part);
   return html`<ul class="${cls('block asks')}" data-key="asks">
     ${items.slice(0, all ? 60 : SHOWN).map((a) => askRow(a, where))}
-    ${items.length > SHOWN ? html`<li class="ask-more" data-key="ask-more">${button(all ? 'Thu gọn' : `Xem cả ${items.length} việc cần bạn`, 'open-part', { kind: 'ghost small', data: { part } })}</li>` : ''}
+    ${items.length > SHOWN ? html`<li class="ask-more" data-key="ask-more">${button(all ? t('Collapse', 'Thu gọn') : t(`Show all ${items.length} items needing you`, `Xem cả ${items.length} việc cần bạn`), 'open-part', { kind: 'ghost small', data: { part } })}</li>` : ''}
   </ul>`;
 }

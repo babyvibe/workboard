@@ -7,6 +7,7 @@
 // reading: one very short question to the model for light work, whose answer does
 // not matter.
 import { RunProcess } from './engine.mjs';
+import * as claude from './claudeAccounts.mjs';
 import { paths } from './paths.mjs';
 import * as providers from './providers.mjs';
 import { getSettings } from './settings.mjs';
@@ -20,6 +21,7 @@ export function measureClaude() {
   // A window that is full says so by itself; asking again would only fail.
   if (!ready.ok) fail(409, `Claude chưa dùng được: ${ready.reason}`);
   const seat = getSettings().team.tiers.light;
+  const account = claude.runAs();
   measuring = new Promise((resolve, reject) => {
     let got = false;
     const proc = new RunProcess({
@@ -33,13 +35,15 @@ export function measureClaude() {
       toolset: 'lean',
       decide: () => 'deny',
       maxTokens: 200_000,
+      account: account.id,
+      env: claude.envFor(account),
     });
     proc.on('ratelimit', (info) => {
       got = true;
-      providers.recordRateLimit(info);
+      providers.recordRateLimit(info, account.id);
     });
     proc.on('exit', (out) => {
-      if (out.status === 'done') providers.recordSuccess('claude');
+      if (out.status === 'done') providers.recordSuccess('claude', { account: account.id });
       if (got) resolve(providers.publicProviders());
       else if (out.status === 'done') reject(new HttpError(502, 'Claude trả lời nhưng không kèm số liệu hạn mức. Bản Claude Code này có thể chưa báo các cửa sổ hạn mức.'));
       else reject(new HttpError(502, `Không đo được: ${out.error || 'Claude không trả lời'}`));

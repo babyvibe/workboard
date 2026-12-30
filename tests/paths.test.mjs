@@ -74,6 +74,18 @@ test('a hand-over of many files is committed in one go, and nothing of the user\
   assert.equal(saved.ok, true, saved.error);
   assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n').length, names.length);
   assert.equal(git(dir, 'status', '--porcelain'), '?? cua-toi.txt', 'the user\'s own file is left alone');
+
+  // A part of it, named by its files, is taken out again: more names than a command line holds, and one patch.
+  const part = names.slice(20);
+  assert.ok(part.join(' ').length > 32_767);
+  assert.deepEqual(await helpers.applyDiff(dir, 'HEAD~1', 'HEAD', { reverse: true, only: part }), { ok: true });
+  assert.equal(names.filter((name) => fs.existsSync(path.join(dir, name))).length, 20);
+  assert.deepEqual(await helpers.asCommitted(dir, names), names.slice(0, 20), 'and what is left is as it was committed');
+  // Not a byte is written when one of them is not what it was.
+  assert.deepEqual(await helpers.applyDiff(dir, 'HEAD~1', 'HEAD', { only: part }), { ok: true });
+  fs.writeFileSync(path.join(dir, names.at(-1)), 'sửa tiếp\n');
+  assert.equal((await helpers.applyDiff(dir, 'HEAD~1', 'HEAD', { reverse: true, only: part })).ok, false);
+  assert.equal(names.filter((name) => fs.existsSync(path.join(dir, name))).length, names.length);
 });
 
 test('a command that cannot even be started is a failed command, not an exception', async () => {
@@ -111,6 +123,17 @@ test('a branch counts as having work of its own by what it changes, not by its c
   assert.equal(await helpers.holdsOwnWork(dir, 'main', 'dung-yen'), false);
   assert.equal(await helpers.holdsOwnWork(dir, 'main', 'co-viec'), true);
   assert.equal(await helpers.holdsOwnWork(dir, 'main', 'khong-co'), false);
+});
+
+test('a check that was stopped is told to the leader as no answer, not as a failure', () => {
+  const task = { key: 'a', title: 'A', brief: 'A', status: 'done', result: 'xong', files: [] };
+  const told = (...results) => finalPrompt({ mission: { goal: 'g', checks: { ok: false, results } }, tasks: [task], diff: { files: [], patch: '' }, round: 1 });
+  const stopped = { command: 'composer check', ok: false, code: 1, timedOut: true, ms: 15 * 60_000 + 80, output: '3480 / 4033 (86%)' };
+  assert.match(told(stopped), /`composer check`: NO ANSWER \(stopped after 15 minutes, before it was done\)\n3480 \/ 4033/);
+  assert.match(told(stopped), /says nothing about the result/);
+  const wrong = told({ command: 'npm test', ok: false, code: 2, ms: 900, output: 'x' });
+  assert.match(wrong, /`npm test`: FAILED \(exit code 2\)/);
+  assert.doesNotMatch(wrong, /says nothing about the result|NO ANSWER/);
 });
 
 test('the leader is not sent a list of thousands of files', () => {

@@ -3,7 +3,7 @@
 // a person can message it mid-task, interrupt it, and answer its permission requests.
 import { EventEmitter } from 'node:events';
 import { killTree, spawnCli } from './cli.mjs';
-import { providerArgs } from './providers.mjs';
+import { providerArgs, providerEnv } from './providers.mjs';
 import { classifyFailure, summarizeResult, summarizeTool, todosFrom, toolDetail } from './stream.mjs';
 import { clip, uid } from './util.mjs';
 
@@ -109,7 +109,8 @@ export class RunProcess extends EventEmitter {
 
   start() {
     try {
-      this.child = spawnCli(this.args(), { cwd: this.spec.cwd, env: this.spec.env });
+      const env = { ...providerEnv(this.spec.provider), ...(this.spec.env || {}) };
+      this.child = spawnCli(this.args(), { cwd: this.spec.cwd, env });
     } catch (error) {
       queueMicrotask(() => this.finish(-1, `Không khởi động được Claude CLI: ${error.message}`));
       return this;

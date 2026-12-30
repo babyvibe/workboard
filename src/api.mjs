@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as attachments from './attachments.mjs';
 import * as chatgpt from './chatgpt.mjs';
-import { checkClaude } from './claude.mjs';
+import * as claude from './claudeAccounts.mjs';
 import { claudeLink, linkClaude, unlinkClaude } from './claudeLink.mjs';
 import { knownProjects, sessionInfo, sessionsFor } from './claudeSessions.mjs';
 import * as desktop from './desktop.mjs';
@@ -49,7 +49,7 @@ function snapshot(port) {
     providers: providers.publicProviders(),
     settings: getSettings(),
     roles: Object.fromEntries(Object.entries(ROLES).map(([id, r]) => [id, { label: r.label, readOnly: r.readOnly, tier: r.tier }])),
-    server: { port, home: paths.claudeConfig, now: Date.now(), version: '2.0.0', platform: process.platform, nodeFault: nodeFault(), claudeLink: claudeLink() },
+    server: { port, home: paths.claudeConfig, now: Date.now(), version: '2.0.0', platform: process.platform, checkMinutes: d.CHECK_MINUTES, nodeFault: nodeFault(), claudeLink: claudeLink() },
   };
 }
 
@@ -170,14 +170,14 @@ function serveAttachment(res, id) {
 /** The board's sign-in page link: on to an address the CLI has just made (see loginAddress). */
 async function openSignIn(res, id, provider) {
   try {
-    const address = await (provider === 'chatgpt' ? chatgpt.loginAddress(id) : google.loginAddress(id));
+    const address = await (provider === 'claude' ? claude.loginAddress(id) : provider === 'chatgpt' ? chatgpt.loginAddress(id) : google.loginAddress(id));
     res.writeHead(302, { location: address, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
     res.end();
   } catch (error) {
     const text = String(error.message || 'Lỗi không rõ.').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-    const label = providers.PROVIDER_LABEL[provider];
+    const label = provider === 'claude' ? 'Claude' : provider === 'chatgpt' ? 'ChatGPT' : 'Google';
     res.writeHead(error instanceof HttpError ? error.status : 500, { 'content-type': MIME['.html'], 'cache-control': 'no-store' });
-    res.end(`<!doctype html><html lang="vi"><meta charset="utf-8"><title>Workboard</title><body style="font:16px/1.6 system-ui,sans-serif;max-width:560px;margin:15vh auto;padding:0 24px"><h1 style="font-size:20px">Chưa mở được trang đăng nhập ${label}</h1><p>${text}</p><p>Đóng thẻ này và quay lại bảng Workboard, Cài đặt > Kết nối > ${provider === 'chatgpt' ? 'ChatGPT' : 'Google'}.</p></body></html>`);
+    res.end(`<!doctype html><html lang="vi"><meta charset="utf-8"><title>Workboard</title><body style="font:16px/1.6 system-ui,sans-serif;max-width:560px;margin:15vh auto;padding:0 24px"><h1 style="font-size:20px">Chưa mở được trang đăng nhập ${label}</h1><p>${text}</p><p>Đóng thẻ này và quay lại bảng Workboard, mục Tài khoản ${provider === 'claude' ? 'Claude' : provider === 'chatgpt' ? 'ChatGPT' : 'Google AI'}.</p></body></html>`);
   }
 }
 
@@ -259,6 +259,7 @@ route('POST', '/api/workspaces/:id/sessions/:sid/open', async ({ params }) => {
     settingsFile: providers.providerArgs(session.provider)[1],
     args: ['--resume', session.id],
     title: `Claude: ${workspace.name}`,
+    ...(session.provider === 'claude' ? { env: claude.envFor(claude.runAs(claude.activeAccount().id)) } : {}),
   });
   return ok;
 });
@@ -293,6 +294,7 @@ route('POST', '/api/missions/:id/stop', ({ params }) => d.stopMission(params.id)
 // Do it again: the unfinished part, every task, or from a new plan. Answers once everything is put back.
 route('POST', '/api/missions/:id/redo', ({ params, body }) => d.redoMission(params.id, body));
 route('POST', '/api/missions/:id/merge', ({ params }) => d.mergeMission(params.id));
+route('POST', '/api/missions/:id/resolve-merge', ({ params }) => d.resolveMissionConflict(params.id));
 route('POST', '/api/missions/:id/keep', ({ params }) => d.keepMission(params.id));
 // Put a finished mission's changes into the project folder as uncommitted edits.
 route('POST', '/api/missions/:id/deliver', ({ params }) => d.deliverMission(params.id));
@@ -370,6 +372,18 @@ route('POST', '/api/runs/:id/open', async ({ params }) => {
     await desktop.openAgyTerminal({ cwd: run.cwd, account: google.runAs(account.id), args: ['--conversation', run.sessionId], title: `Workboard google ${run.model}` });
     return ok;
   }
+  if (run.provider === 'claude') {
+    // The conversation lives in the config folder of the account that ran it.
+    const account = claude.accountById(run.account || claude.MACHINE) || fail(409, 'Tài khoản Claude của lượt chạy này đã bị gỡ.');
+    await desktop.openClaudeTerminal({
+      cwd: run.cwd,
+      settingsFile: providers.providerArgs('claude')[1],
+      args: ['--resume', run.sessionId],
+      title: `Workboard claude ${run.model}`,
+      env: claude.envFor(claude.runAs(account.id)),
+    });
+    return ok;
+  }
   if (run.provider === 'chatgpt') {
     // The conversation lives in the CODEX_HOME of the account that ran it.
     const account = chatgpt.accountById(run.account || chatgpt.MACHINE) || fail(409, 'Tài khoản ChatGPT của lượt chạy này đã bị gỡ.');
@@ -393,11 +407,10 @@ route('POST', '/api/runs/:id/open', async ({ params }) => {
 // providers and settings
 route('GET', '/api/providers', () => providers.publicProviders());
 route('POST', '/api/providers/check', () => providers.checkAll());
-// Claude is the account Claude Code is signed in to on this machine. The board only reads who that
-// is; signing in and out happens in Claude Code itself.
+// Claude accounts. Each seat signs in through Claude Code, in a config folder of its own.
 route('POST', '/api/providers/claude/check', async () => {
   await providers.checkCli();
-  await checkClaude();
+  await claude.checkClaudeAccounts();
   d.tick();
   return providers.publicProviders();
 });
@@ -431,6 +444,25 @@ route('POST', '/api/google/accounts/:id/refresh', async ({ params }) => {
 route('POST', '/api/google/accounts/:id/try', ({ params }) => google.tryAccount(params.id));
 route('PATCH', '/api/google/accounts/:id', ({ params, body }) => google.renameAccount(params.id, body.label));
 route('DELETE', '/api/google/accounts/:id', ({ params }) => google.removeAccount(params.id));
+// Claude accounts. Each further seat signs in through Claude Code itself, in a config folder
+// of its own; the board shows the address Claude prints and passes the pasted code back.
+route('GET', '/api/claude/accounts', () => claude.publicClaude());
+route('POST', '/api/claude/accounts', ({ body }) => claude.startLogin({ account: body.machine === true ? claude.MACHINE : body.account }));
+route('POST', '/api/claude/logins/:id/code', ({ params, body }) => claude.finishLogin(params.id, body.code));
+route('DELETE', '/api/claude/logins/:id', ({ params }) => claude.cancelLogin(params.id));
+route('POST', '/api/claude/accounts/:id/use', async ({ params }) => {
+  const out = await claude.setActive(params.id);
+  d.tick();
+  return out;
+});
+route('POST', '/api/claude/accounts/:id/refresh', async ({ params }) => {
+  await claude.checkAccount(params.id);
+  d.tick();
+  return claude.publicClaude();
+});
+route('POST', '/api/claude/accounts/:id/try', ({ params }) => claude.tryAccount(params.id));
+route('PATCH', '/api/claude/accounts/:id', ({ params, body }) => claude.renameAccount(params.id, body.label));
+route('DELETE', '/api/claude/accounts/:id', ({ params }) => claude.removeAccount(params.id));
 // ChatGPT accounts. Each runs Codex in a CODEX_HOME of its own; the sign-in is Codex's
 // device-code flow, which the board shows as a link and a code and follows to the end.
 route('POST', '/api/providers/chatgpt/check', async () => {
@@ -478,6 +510,9 @@ route('POST', '/api/google/models/sync', async () => {
 });
 // One very short question to the Claude model for light work, only to read how full the limit windows are.
 route('POST', '/api/providers/claude/measure', () => measureClaude());
+route('POST', '/api/providers/claude/login', async () => {
+  return claude.startLogin({ account: claude.activeAccount().id });
+});
 // Registering the tools with Claude Code edits the user's Claude config, so it only
 // ever happens from this explicit button.
 route('POST', '/api/claude-link', ({ body }) => (body.op === 'remove' ? unlinkClaude() : linkClaude()));
@@ -544,8 +579,12 @@ export function createApp({ port }) {
     if (attached && req.method === 'GET') return serveAttachment(res, attached[1]);
 
   // Opened as a page in a new tab: it answers with Google's address, or with a page that says why not.
-  const signIn = /^\/api\/(google|chatgpt)\/logins\/([\w-]+)\/open$/.exec(pathname);
-  if (signIn && req.method === 'GET') return openSignIn(res, signIn[2], signIn[1]);
+  const signIn = /^\/api\/google\/logins\/([\w-]+)\/open$/.exec(pathname);
+  if (signIn && req.method === 'GET') return openSignIn(res, signIn[1], 'google');
+  const claudeSignIn = /^\/api\/claude\/logins\/([\w-]+)\/open$/.exec(pathname);
+  if (claudeSignIn && req.method === 'GET') return openSignIn(res, claudeSignIn[1], 'claude');
+  const chatgptSignIn = /^\/api\/chatgpt\/logins\/([\w-]+)\/open$/.exec(pathname);
+  if (chatgptSignIn && req.method === 'GET') return openSignIn(res, chatgptSignIn[1], 'chatgpt');
 
     if (pathname === '/api/stream' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', connection: 'keep-alive' });

@@ -1,5 +1,6 @@
 // Everything the page knows, kept in sync with the server over one event stream.
 import { PROVIDER, plainText } from './format.js';
+import { lang, t } from './i18n.js';
 
 /** A map that knows when it changed, so what is read from it many times a second is sorted out once. */
 class Kept extends Map {
@@ -68,6 +69,12 @@ export const ui = {
   map: new Map(),
   /** Every finished mission is drawn, however small that makes the picture. */
   flowAll: false,
+  /** What is looked for among the missions of a page: { at: its project or line, text }. */
+  find: { at: '', text: '' },
+  /** Which lane a long list of missions is cut down to: '' for all of them, else 'need', 'run', 'held' or 'ok'. */
+  lane: '',
+  /** How many more than at first a long list shows: its name -> number. */
+  shown: new Map(),
   /** The picture keeps what is running in sight. */
   follow: false,
   /** The workflow has the whole window. */
@@ -126,6 +133,8 @@ export const ui = {
 
 let renderer = () => {};
 let scheduled = false;
+/** When the page was drawn last, and how long that took. */
+export const drawing = { at: 0, took: 0 };
 export function onRender(fn) {
   renderer = fn;
 }
@@ -155,11 +164,27 @@ export function invalidate() {
     if (done) return;
     done = true;
     scheduled = false;
+    clearTimeout(coming);
+    coming = 0;
+    const from = performance.now();
     renderer();
     if (awaited.length) meet();
+    drawing.at = performance.now();
+    drawing.took = drawing.at - from;
   };
   requestAnimationFrame(draw);
   setTimeout(draw, 250);
+}
+
+let coming = 0;
+/**
+ * What the user does is drawn at once. What the server says can wait a moment: with many agents at work it
+ * says something all the time, and drawing may take only a small part of it, on a slow machine too.
+ */
+export function drawSoon() {
+  if (scheduled || coming) return;
+  const rest = Math.min(3000, Math.max(400, drawing.took * 10));
+  coming = setTimeout(invalidate, Math.max(0, drawing.at + rest - performance.now()));
 }
 
 // ---------------------------------------------------------------- server calls
@@ -174,7 +199,7 @@ export async function api(method, path, body) {
   try {
     data = await res.json();
   } catch {}
-  if (!res.ok) throw new Error(data.error || `Máy chủ trả mã ${res.status}`);
+  if (!res.ok) throw new Error(data.error || t(`Server returned ${res.status}`, `Máy chủ trả mã ${res.status}`));
   return data;
 }
 
@@ -286,7 +311,7 @@ function follow() {
     } catch {}
     if (loads) since.push(...messages);
     messages.forEach(apply);
-    invalidate();
+    drawSoon();
   };
   source.onerror = () => {
     if (state.connected) {
@@ -431,7 +456,23 @@ export const tasksOf = (missionId) => group(state.tasks, 'missionId', missionId,
 export const runsOfTask = (taskId) => group(state.runs, 'taskId', taskId, byCreated);
 export const runsOfMission = (missionId) => group(state.runs, 'missionId', missionId, byCreated);
 export const isLive = (run) => run && (run.status === 'running' || run.status === 'starting');
-export const liveRuns = () => [...state.runs.values()].filter(isLive).sort(byCreated);
+
+/** What is read many times in one drawing is worked out once for the records as they are. */
+function once(make) {
+  let from = [];
+  let value;
+  return () => {
+    // `starting` ends by itself after a while, so nothing is kept for long.
+    const now = [state.runs, state.runs.rev, state.tasks, state.tasks.rev, state.missions, state.missions.rev, state.providers, lang(), Math.floor(Date.now() / 10_000)];
+    if (now.some((x, i) => x !== from[i])) {
+      value = make();
+      from = now;
+    }
+    return value;
+  };
+}
+/** The runs at work, the oldest first. The list is shared: read it, do not change it. */
+export const liveRuns = once(() => [...state.runs.values()].filter(isLive).sort(byCreated));
 
 /**
  * What a mission waits for when its provider takes no work: a limit, or a lost sign-in.
@@ -447,12 +488,12 @@ export function missionWait(mission) {
 }
 
 /** Who that is, in words. With none connected yet it is whichever comes first. */
-export const waitsFor = (on) => PROVIDER[on.provider] || 'nhà cung cấp';
+export const waitsFor = (on) => PROVIDER[on.provider] || t('provider', 'nhà cung cấp');
 
-/** The accounts of Google or ChatGPT, other than the one in use, that could take the work that waits. */
+/** The accounts of a provider, other than the one in use, that could take the work that waits. */
 export function otherAccounts(on) {
-  if (!['google', 'chatgpt'].includes(on?.provider)) return [];
-  const group = on.provider === 'chatgpt' ? 'chatgpt' : on.group || 'gemini';
+  if (!['claude', 'google', 'chatgpt'].includes(on?.provider)) return [];
+  const group = on.provider === 'google' ? on.group || 'gemini' : on.provider;
   return (state.providers?.[on.provider]?.accounts || []).filter((a) => !a.active && a.signedIn && a.trial?.ok !== false && !a.limited?.[group]);
 }
 
@@ -485,24 +526,51 @@ export function redoChoices(mission) {
 /** What a mission was asked for, in the words it was asked in: the goal, then what was added to it later. */
 export const askedFor = (mission) => [mission.goal, ...(mission.requests || []).map((r) => r.text)].map((text) => plainText(text).trim()).filter(Boolean).join('\n\n');
 
-/** What came out of a finished request: "2 việc xong, 5 tệp, +212 −40. Trưởng nhóm đã soát, đạt." */
+/** What came out of a finished request: "2 tasks done, 5 files, +212 −40. Leader reviewed, passed." */
 export function outcome(mission) {
   const done = tasksOf(mission.id).filter((t) => t.status === 'done');
   const files = new Set(done.flatMap((t) => t.changedFiles || [])).size;
   const sum = (key) => done.reduce((n, t) => n + (t.diffStat?.[key] || 0), 0);
   const [added, removed] = [sum('added'), sum('removed')];
-  const facts = [`${done.length} việc xong`, files ? `${files} tệp` : added || removed ? '' : 'không đổi tệp nào', added || removed ? `+${added} −${removed}` : ''].filter(Boolean).join(', ');
-  return `${facts}.${mission.verdict?.verdict === 'pass' ? ' Trưởng nhóm đã soát, đạt.' : ''}`;
+  const facts = [
+    t(`${done.length} ${done.length === 1 ? 'task' : 'tasks'} done`, `${done.length} việc xong`),
+    files ? t(`${files} ${files === 1 ? 'file' : 'files'}`, `${files} tệp`) : added || removed ? '' : t('no files changed', 'không đổi tệp nào'),
+    added || removed ? `+${added} −${removed}` : '',
+  ].filter(Boolean).join(', ');
+  return `${facts}.${mission.verdict?.verdict === 'pass' ? t(' Leader reviewed, passed.', ' Trưởng nhóm đã soát, đạt.') : ''}`;
 }
 
-/** Everything that is waiting on the person at the board. */
-export function attention() {
+/** How long a command had run when it was stopped, in minutes. */
+export const minutesOf = (result) => Math.max(1, Math.round((result?.ms || 0) / 60_000));
+
+/** Whether the project's own commands were only too slow: that says nothing about the work. */
+export const overtime = (mission) => {
+  const bad = (mission.checks?.results || []).filter((r) => !r.ok);
+  return bad.length > 0 && bad.every((r) => r.timedOut);
+};
+
+/** The project's commands run for one mission at a time. This one is ready for them while they run for another. */
+export const awaitsCheck = (mission) => {
+  const { checks, autoCheck } = state.workspaces.get(mission.workspaceId)?.settings || {};
+  return Boolean(checks?.length) && autoCheck !== false && [...state.missions.values()].some((m) => m.id !== mission.id && m.checks?.running);
+};
+
+/** How pressing the reasons are for which something waits for the user: the lower, the sooner. */
+export const URGENT = { permission: 0, question: 1, stall: 1, conflict: 2, rejected: 2, blocked: 2, limit: 3, failed: 3, review: 4, slow: 5, merge: 5, plan: 6, start: 7 };
+
+/** Everything that is waiting on the person at the board. The list is shared: read it, do not change it. */
+export const attention = once(() => {
   const items = [];
   for (const run of state.runs.values()) {
-    if (!run.pendingPermission || !isLive(run)) continue;
+    if (!isLive(run)) continue;
     const mission = state.missions.get(run.missionId);
     const task = run.taskId ? state.tasks.get(run.taskId) : null;
-    if (mission && !mission.redoing) items.push({ kind: 'permission', key: `p:${run.id}`, at: run.pendingPermission.at, run, task, mission, text: run.pendingPermission.label });
+    if (!mission || mission.redoing) continue;
+    if (run.pendingPermission) {
+      items.push({ kind: 'permission', key: `p:${run.id}`, at: run.pendingPermission.at, run, task, mission, text: run.pendingPermission.label });
+    } else if (run.stalledAt) {
+      items.push({ kind: 'stall', key: `s:${run.id}`, at: run.stalledAt, run, task, mission, text: t('Agent has been silent for a while — inspect or stop to retry', 'Agent im lặng lâu chưa có bước mới — kiểm tra hoặc dừng để chạy lại') });
+    }
   }
   for (const task of state.tasks.values()) {
     const mission = state.missions.get(task.missionId);
@@ -510,40 +578,61 @@ export function attention() {
     if (task.status === 'blocked') {
       const type = task.needs?.type;
       const kind = type === 'question' ? 'question' : type === 'conflict' ? 'conflict' : type === 'rejected' ? 'rejected' : 'blocked';
-      items.push({ kind, key: `t:${task.id}`, at: task.updatedAt, task, mission, text: task.needs?.text || 'Việc bị vướng' });
-    } else if (task.status === 'review') items.push({ kind: 'review', key: `t:${task.id}`, at: task.updatedAt, task, mission, text: task.needs?.text || 'Chờ bạn duyệt kết quả' });
-    else if (task.status === 'failed') items.push({ kind: 'failed', key: `t:${task.id}`, at: task.updatedAt, task, mission, text: task.error || 'Việc thất bại' });
+      items.push({ kind, key: `t:${task.id}`, at: task.updatedAt, task, mission, text: task.needs?.text || t('Task is blocked', 'Việc bị vướng') });
+    } else if (task.status === 'review') items.push({ kind: 'review', key: `t:${task.id}`, at: task.updatedAt, task, mission, text: task.needs?.text || t('Waiting for your review', 'Chờ bạn duyệt kết quả') });
+    else if (task.status === 'failed') items.push({ kind: 'failed', key: `t:${task.id}`, at: task.updatedAt, task, mission, text: task.error || t('Task failed', 'Việc thất bại') });
   }
   for (const mission of state.missions.values()) {
     // While its folder is cleared to do it again, nothing of the last round is asked any more.
     if (mission.redoing) continue;
-    if (mission.status === 'review') {
+    if (mission.mergeConflict && OPEN_MISSION(mission)) {
+      const files = mission.mergeConflict.files || [];
+      items.push({
+        kind: 'conflict',
+        key: `mc:${mission.id}`,
+        at: mission.mergeConflict.at || mission.updatedAt,
+        mission,
+        text: files.length
+          ? t(`Final merge conflict (${files.slice(0, 3).join(', ')}${files.length > 3 ? ` +${files.length - 3}` : ''}) — let an agent resolve`, `Xung đột gộp cuối (${files.slice(0, 3).join(', ')}${files.length > 3 ? ` +${files.length - 3}` : ''}) — giao cho agent gộp`)
+          : t('Final merge conflict — let an agent resolve', 'Xung đột khi gộp cuối nhiệm vụ — giao cho agent gộp'),
+      });
+    } else if (mission.status === 'review') {
       const unsure = mission.verdict?.verdict === 'fix';
-      const failed = mission.checks && mission.checks.ok === false && !mission.checks.running;
+      const blocking =
+        mission.checks && mission.checks.ok === false && !mission.checks.running
+          ? (mission.checks.results || []).filter((r) => !r.ok && !r.preExistingOnly && !r.baseline?.preExistingOnly)
+          : [];
+      const failed = blocking.length > 0;
+      const bad = blocking[0];
       const text = failed
-        ? `Lệnh kiểm tra của dự án lỗi: ${mission.checks.results?.find((r) => !r.ok)?.command || ''}`
+        ? `${overtime(mission) ? t(`Check timed out after ${minutesOf(bad)}m and stopped`, `Lệnh kiểm tra chạy quá ${minutesOf(bad)} phút nên đã dừng`) : t('Project check failed', 'Lệnh kiểm tra của dự án lỗi')}: ${bad?.command || ''}`
         : unsure
-          ? `Trưởng nhóm chưa duyệt: ${mission.verdict.summary || ''}`
+          ? `${t('Leader requested fixes', 'Trưởng nhóm chưa duyệt')}: ${mission.verdict.summary || ''}`
           : mission.worktree?.direct
-            ? mission.note || `${outcome(mission)} Chưa đưa vào thư mục dự án.`
+            ? mission.note || `${outcome(mission)} ${t('Not applied to project folder yet.', 'Chưa đưa vào thư mục dự án.')}`
             : outcome(mission);
-      items.push({ kind: failed ? 'failed' : 'merge', key: `m:${mission.id}`, at: mission.updatedAt, mission, text });
+      items.push({ kind: !failed ? 'merge' : overtime(mission) ? 'slow' : 'failed', key: `m:${mission.id}`, at: mission.updatedAt, mission, text });
     }
     else if (missionWait(mission)) {
       // Up to the user only when there is something to choose; otherwise it goes on by itself.
       const { on } = missionWait(mission);
       const others = otherAccounts(on).length;
       if (others || !on.until) {
-        const way = others ? `Chọn tài khoản ${PROVIDER[on.provider]} khác thì chạy tiếp ngay` : !on.provider ? 'Nối ít nhất một bên thì việc tự chạy' : on.provider === 'claude' ? 'Đăng nhập lại trong Claude Code rồi bấm Đọc lại' : 'Đăng nhập lại hoặc thêm tài khoản khác';
+        const way = others
+          ? t(`Switch to another ${PROVIDER[on.provider]} account to resume now`, `Chọn tài khoản ${PROVIDER[on.provider]} khác thì chạy tiếp ngay`)
+          : !on.provider
+            ? t('Connect at least one provider to start running', 'Nối ít nhất một bên thì việc tự chạy')
+            : on.provider === 'claude' && !state.providers.claude.accounts
+              ? t('Sign in to Claude Code again and click Refresh', 'Đăng nhập lại trong Claude Code rồi bấm Đọc lại')
+              : t('Sign in again or add another account', 'Đăng nhập lại hoặc thêm tài khoản khác');
         items.push({ kind: 'limit', key: `w:${mission.id}`, at: mission.updatedAt, mission, on, text: `${on.reason}. ${way}` });
       }
     }
-    else if (mission.status === 'draft') items.push({ kind: 'plan', key: `m:${mission.id}`, at: mission.updatedAt, mission, text: mission.note || 'Chưa có kế hoạch' });
-    else if (mission.status === 'planned' && !mission.starting) items.push({ kind: 'start', key: `m:${mission.id}`, at: mission.updatedAt, mission, text: 'Kế hoạch đã sẵn sàng, bấm Bắt đầu thì đội chạy' });
+    else if (mission.status === 'draft') items.push({ kind: 'plan', key: `m:${mission.id}`, at: mission.updatedAt, mission, text: mission.note || t('No plan yet', 'Chưa có kế hoạch') });
+    else if (mission.status === 'planned' && !mission.starting) items.push({ kind: 'start', key: `m:${mission.id}`, at: mission.updatedAt, mission, text: t('Plan is ready — click Start to run the team', 'Kế hoạch đã sẵn sàng, bấm Bắt đầu thì đội chạy') });
   }
-  const weight = { permission: 0, question: 1, conflict: 2, rejected: 2, blocked: 2, limit: 3, failed: 3, review: 4, merge: 5, plan: 6, start: 7 };
-  return items.sort((a, b) => weight[a.kind] - weight[b.kind]);
-}
+  return items.sort((a, b) => URGENT[a.kind] - URGENT[b.kind]);
+});
 
 /** Tokens and cost of a mission, split by provider. */
 export function missionSpend(missionId) {

@@ -44,6 +44,54 @@ export function cls(...parts) {
 /** A boolean attribute: attr('disabled', isBusy). */
 export const attr = (name, on) => (on ? raw(` ${name}`) : '');
 
+// ---------------------------------------------------------------- parts that stay as they are
+
+/** What stands on the page under a name: { text, n, tag, el }. */
+const standing = new Map();
+let drawings = 0;
+/** A clock runs on the page by itself (`since` in parts.js): another time on it is no change. */
+const timeless = (text) => (text.includes('<time data-since') ? text.replace(/(<time data-since="[^"]*">)[^<]*/g, '$1') : text);
+
+/**
+ * An element that is drawn again only when it says something else. When it says the same, the markup holds an
+ * empty one with the same number and the morph leaves what stands there alone. So a picture of a hundred
+ * nodes costs as much as the one node that changed.
+ * @param key     its data-key, which nothing else on the page has
+ * @param markup  that one element, without a key
+ */
+export function same(key, markup) {
+  const full = String(markup);
+  const text = timeless(full);
+  const was = standing.get(key);
+  if (was?.text === text && was.el?.isConnected && was.el.getAttribute('data-same') === was.n) return raw(`<${was.tag} data-key="${key}" data-same="${was.n}" data-hollow></${was.tag}>`);
+  const tag = /^<([a-z0-9]+)/.exec(full)[1];
+  const n = String((drawings += 1));
+  standing.set(key, { text, n, tag, el: null });
+  return raw(`<${tag} data-key="${key}" data-same="${n}"${full.slice(tag.length + 1)}`);
+}
+
+/** Clear memoized `same()` entries (e.g. when the UI language changes). */
+export function resetStanding() {
+  standing.clear();
+}
+
+/**
+ * After a drawing: which elements those are now. False when an empty one got onto the page because what it
+ * stood for was gone; then everything has to be drawn once more.
+ */
+export function keepStanding(root) {
+  if (root.querySelector('[data-hollow]')) {
+    standing.clear();
+    return false;
+  }
+  const at = new Map([...root.querySelectorAll('[data-same]')].map((el) => [el.dataset.key, el]));
+  for (const [key, one] of standing) {
+    one.el = at.get(key) || null;
+    if (!one.el) standing.delete(key);
+  }
+  return true;
+}
+
 // ---------------------------------------------------------------- morph
 
 const keyOf = (node) => (node.nodeType === 1 ? node.getAttribute('data-key') || node.id || null : null);
@@ -117,9 +165,10 @@ function morphNode(old, next) {
     if (old.nodeValue !== next.nodeValue) old.nodeValue = next.nodeValue;
     return;
   }
-  // A block marked data-static with the same token is known to be unchanged.
+  // A block marked data-static with the same token is known to be unchanged, and so is one that stays (`same`).
   const token = next.getAttribute('data-static');
   if (token !== null && token === old.getAttribute('data-static')) return;
+  if (next.hasAttribute('data-hollow') && next.getAttribute('data-same') === old.getAttribute('data-same')) return;
 
   syncAttributes(old, next);
   const tag = old.nodeName;

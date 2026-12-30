@@ -32,6 +32,7 @@ import { sessionInfo } from './claudeSessions.mjs';
 import { cleanEnv, killTree } from './cli.mjs';
 import * as chatgpt from './chatgpt.mjs';
 import { AgyRun } from './agyEngine.mjs';
+import * as claude from './claudeAccounts.mjs';
 import { CodexRun } from './codexEngine.mjs';
 import { EDIT_TOOLS, RunProcess } from './engine.mjs';
 import * as git from './git.mjs';
@@ -65,8 +66,19 @@ import {
   verdictFromText,
 } from './prompts.mjs';
 import * as providers from './providers.mjs';
+import {
+  clipCheckOutput,
+  compareBaselineCheck,
+  createLogBuffer,
+  effectiveMissionReview,
+  effectiveTaskReview,
+  formatStampedMemory,
+  isRepeatedFailure,
+  missionTokensUsed,
+  prioritizeTasks,
+} from './quality.mjs';
 import { STRICT_MODES, decideRoute, googleGroup, nextTier, parseAssign, routingOrder } from './router.mjs';
-import { HANDOVERS, REVIEW_SCOPES, ROUTING_MODES, canSee, getSettings, modelName } from './settings.mjs';
+import { HANDOVERS, PRESET_IDS, REVIEW_SCOPES, ROUTING_MODES, applyPreset, canSee, getSettings, modelName } from './settings.mjs';
 import * as store from './store.mjs';
 import { parseStatus, stripStatus } from './stream.mjs';
 import { clip, clipMiddle, debounce, fail, now, relPath, sleep, slugify, uid } from './util.mjs';
@@ -115,7 +127,8 @@ async function hold(id, work) {
 // so the second waits the second or two the first needs to get its first answer.
 const warmAt = new Map();
 const WARM_FOR = 50 * 60_000;
-const warmKey = (route, toolset = 'lean') => `${route.provider}:${route.model}:${toolset}`;
+const warmKey = (route, toolset = 'lean') =>
+  `${route.provider}:${route.model}:${toolset}${route.provider === 'claude' ? `:${route.account || claude.activeAccount().id}` : ''}`;
 function coldStartInProgress(route, toolset = 'lean') {
   if (route.provider !== 'claude') return false;
   const key = warmKey(route, toolset);
@@ -263,6 +276,11 @@ export async function addWorkspace({ path: dir, name }) {
     name: String(name || '').trim() || path.basename(resolved),
     path: resolved,
     repo,
+    memory: '',
+    memoryLock: false,
+    memoryBy: null,
+    memoryAt: null,
+    memorySha: repo.sha || null,
     settings: {
       // A folder without git works on branches of a private repository; a repository with no commit yet, in place.
       isolation: !repo.isGit || repo.hasCommits ? 'worktree' : 'inplace',
@@ -271,9 +289,14 @@ export async function addWorkspace({ path: dir, name }) {
       allow: [],
       // null: the usual dependency folders. A list names them. An empty list shares nothing.
       shared: null,
+      envMode: 'copy',
       // Commands that say whether the project is in order ("npm test"). Workboard runs them itself.
       checks: [],
       autoCheck: true,
+      quickChecks: [],
+      autoQuickCheck: true,
+      riskPaths: [],
+      lowRiskPaths: [],
     },
   });
 }
@@ -282,7 +305,9 @@ export async function addWorkspace({ path: dir, name }) {
 // artifacts, release: packaged builds land in the project folder, not in a team folder that is removed afterwards.
 const AUTO_SHARED = ['node_modules', '.venv', 'venv', 'vendor', '.env', 'artifacts', 'release'];
 const sharedOf = (workspace) => (Array.isArray(workspace.settings?.shared) ? workspace.settings.shared : AUTO_SHARED);
+const envModeOf = (workspace) => (['copy', 'example', 'none'].includes(workspace?.settings?.envMode) ? workspace.settings.envMode : 'copy');
 const checksOf = (workspace) => (workspace.settings?.checks || []).filter(Boolean);
+const quickChecksOf = (workspace) => (workspace?.settings?.quickChecks || []).filter(Boolean);
 const cleanList = (value, max) =>
   [...new Set((Array.isArray(value) ? value : String(value || '').split(/\r?\n/)).map((s) => String(s).trim()).filter(Boolean))].slice(0, max);
 
@@ -296,6 +321,13 @@ export function updateWorkspace(id, patch = {}) {
   const workspace = needWorkspace(id);
   const next = {};
   if (typeof patch.name === 'string' && patch.name.trim()) next.name = patch.name.trim();
+  if (typeof patch.memory === 'string') {
+    next.memory = clip(patch.memory.trim(), 3000);
+    next.memoryBy = 'user';
+    next.memoryAt = now();
+    next.memorySha = workspace.repo?.sha || null;
+  }
+  if (typeof patch.memoryLock === 'boolean') next.memoryLock = patch.memoryLock;
   if (patch.settings) {
     const s = { ...workspace.settings };
     const p = patch.settings;
@@ -315,8 +347,13 @@ export function updateWorkspace(id, patch = {}) {
     }
     if (p.shared === null) s.shared = null;
     else if (p.shared !== undefined) s.shared = cleanList(typeof p.shared === 'string' ? p.shared.split(/[\n,;]/) : p.shared, 12).filter((name) => !name.split(/[\\/]/).includes('..'));
+    if (['copy', 'example', 'none'].includes(p.envMode)) s.envMode = p.envMode;
     if (p.checks !== undefined) s.checks = cleanList(p.checks, 6).map((command) => clip(command, 300));
     if (typeof p.autoCheck === 'boolean') s.autoCheck = p.autoCheck;
+    if (p.quickChecks !== undefined) s.quickChecks = cleanList(p.quickChecks, 6).map((command) => clip(command, 300));
+    if (typeof p.autoQuickCheck === 'boolean') s.autoQuickCheck = p.autoQuickCheck;
+    if (p.riskPaths !== undefined) s.riskPaths = cleanList(typeof p.riskPaths === 'string' ? p.riskPaths.split(/[\n,;]/) : p.riskPaths, 20);
+    if (p.lowRiskPaths !== undefined) s.lowRiskPaths = cleanList(typeof p.lowRiskPaths === 'string' ? p.lowRiskPaths.split(/[\n,;]/) : p.lowRiskPaths, 20);
     // On by default: agents may use the shared dependency folders, never change them.
     if (typeof p.depsLocked === 'boolean') s.depsLocked = p.depsLocked;
     // null follows the general setting.
@@ -369,6 +406,7 @@ export function createThread(input = {}) {
     scope: cleanScope(input.scope),
     memory: clip(String(input.memory || '').trim(), 3000),
     memoryLock: input.memoryLock === true,
+    memorySha: workspace.repo?.sha || null,
     leaderAssign: parseAssign(input.leaderAssign) ? input.leaderAssign : 'auto',
     review: REVIEW_SCOPES.includes(input.review) ? input.review : null,
     // A line with a branch of its own: its requests start from that branch and are accepted
@@ -382,7 +420,7 @@ export function createThread(input = {}) {
 }
 
 export function updateThread(id, patch = {}) {
-  needThread(id);
+  const thread = needThread(id);
   const next = {};
   if (typeof patch.title === 'string' && patch.title.trim()) {
     next.title = clip(patch.title.trim(), 90);
@@ -393,6 +431,7 @@ export function updateThread(id, patch = {}) {
     next.memory = clip(patch.memory.trim(), 3000);
     next.memoryBy = 'user';
     next.memoryAt = now();
+    next.memorySha = store.get('workspaces', thread.workspaceId)?.repo?.sha || null;
   }
   if (typeof patch.memoryLock === 'boolean') next.memoryLock = patch.memoryLock;
   if (patch.leaderAssign === 'auto' || parseAssign(patch.leaderAssign)) next.leaderAssign = patch.leaderAssign;
@@ -437,6 +476,7 @@ async function acceptIntoLine(mission, workspace) {
   if (lineTip !== wt.baseSha && (await git.aheadCount(wt.path, 'HEAD', lineTip)) > 0) {
     const synced = await git.mergeInto(wt.path, lineTip, `wb: cập nhật từ ${wt.baseBranch}`);
     if (!synced.ok) {
+      setMission(mission.id, { mergeConflict: { files: synced.conflicts, targetBranch: wt.baseBranch || null, direct: false, at: now() } });
       fail(
         409,
         `Một yêu cầu khác của luồng đã được nhận và đụng với nhiệm vụ này${synced.conflicts.length ? ` ở: ${synced.conflicts.slice(0, 6).join(', ')}` : ''}. Chưa nhận gì cả. Hãy bấm "Giữ nhánh" để tự gộp ${wt.branch}, hoặc thêm một việc để agent xử lý.`,
@@ -456,6 +496,7 @@ async function acceptIntoLine(mission, workspace) {
     status: 'done',
     mergedAt: now(),
     endedAt: mission.endedAt || now(),
+    mergeConflict: null,
     worktree: { ...wt, headSha, preMergeSha: lineTip, removed: true, merged: true },
   });
   leaveOut(mission.id);
@@ -619,13 +660,14 @@ const closedState = (mission) =>
         : mission.status;
 
 /** What a new request is told about the line of work it belongs to. Kept short on purpose. */
-function lineBrief(thread, exceptId) {
+function lineBrief(thread, exceptId, stampedThreadMemory = null) {
   if (!thread) return '';
   const parts = [];
   if (thread.scope?.length) {
     parts.push(`This line of work is about these folders: ${thread.scope.join(', ')}. Keep to them; change something outside only when the goal cannot be met otherwise.`);
   }
-  if (thread.memory) parts.push(`Notes kept from earlier requests:\n${clip(thread.memory, 2000)}`);
+  const mem = stampedThreadMemory !== null ? stampedThreadMemory : thread.memory ? `Notes kept from earlier requests:\n${clip(thread.memory, 2000)}` : '';
+  if (mem) parts.push(clip(mem, 2400));
   const earlier = missionsOf(thread.id).filter((m) => m.id !== exceptId && m.status !== 'discarded' && m.startedAt);
   if (earlier.length) {
     const lines = earlier.slice(-6).map((m) => {
@@ -639,6 +681,48 @@ function lineBrief(thread, exceptId) {
     if (learnt.length) parts.push(`Found out by members while working on them:\n${learnt.map((n) => `- ${clip(n.text, 200)}`).join('\n')}`);
   }
   return parts.join('\n\n');
+}
+
+/** E1 & E2: Stamp project-level and line-of-work memory with Git freshness warnings. */
+async function contextNotesFor(thread, workspace, exceptId = null) {
+  const headInfo = workspace ? await git.head(workspace.path) : null;
+  const headSha = headInfo?.sha || workspace?.repo?.sha || '';
+  const stamp = async (label, memory, memorySha) => {
+    const body = String(memory || '').trim();
+    if (!body) return '';
+    let ahead = 0;
+    let changedFiles = [];
+    if (workspace && memorySha && headSha && memorySha !== headSha) {
+      ahead = await git.aheadCount(workspace.path, memorySha, headSha);
+      changedFiles = await git.changedBetween(workspace.path, memorySha, headSha);
+    }
+    return formatStampedMemory({ label, memory: body, memorySha: memorySha || '', headSha, ahead, changedFiles }).text;
+  };
+  const projectMemory = await stamp('Project memory', workspace?.memory, workspace?.memorySha);
+  const threadMemory = await stamp('Notes kept from earlier requests', thread?.memory, thread?.memorySha);
+  const line = lineBrief(thread, exceptId, threadMemory);
+  return { projectMemory, threadMemory, line };
+}
+
+function parseMaxTokens(value) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+const missionCapFor = (mission) => {
+  if (!mission) return 0;
+  return mission.maxTokens ?? getSettings().run.maxTokensPerMission ?? 0;
+};
+
+const missionTokensFor = (missionId) => missionTokensUsed(store.list('runs').filter((r) => r.missionId === missionId));
+
+function pauseForBudget(mission, cap, used) {
+  const note = `Nhiệm vụ đã chạm trần token (${fmtTokens({ in: used })} / ${fmtTokens({ in: cap })}). Tăng trần token hoặc đặt 0 rồi bấm Tiếp tục.`;
+  setMission(mission.id, { status: 'paused', budgetPaused: true, note });
+  feed(mission.id, 'pause', note);
+  notify('limit', 'Nhiệm vụ chạm trần token', `${mission.title}: ${fmtTokens({ in: used })} / ${fmtTokens({ in: cap })}`, { missionId: mission.id });
 }
 
 // ====================================================================== plans
@@ -658,7 +742,15 @@ export async function createMission(input) {
   const firstLine = clip(goal.split(/\r?\n/)[0] || 'Nhiệm vụ mới', 70);
   const { thread, created: newThread } = threadFor(workspace, input, firstLine);
   // What the worker of a one-task mission is told about the line of work; a planned mission's leader gets it instead.
-  const known = mode === 'single' && !input.session ? lineBrief(thread, null) : '';
+  let known = '';
+  if (mode === 'single' && !input.session) {
+    const notes = await contextNotesFor(thread, workspace, null);
+    known = [notes.projectMemory, notes.line].filter(Boolean).join('\n\n');
+  }
+  const preset = PRESET_IDS.includes(input.preset) ? input.preset : null;
+  const presetRun = preset ? applyPreset(preset).run || {} : null;
+  const parsedMax = parseMaxTokens(input.maxTokens);
+  const maxTokens = parsedMax !== undefined ? parsedMax : (presetRun?.maxTokensPerMission ?? null);
   // Files the user attached: they move into the mission's own folder, and the goal names them.
   const missionId = uid('m');
   const files = attachments.claim(input.attachments, missionId);
@@ -671,9 +763,15 @@ export async function createMission(input) {
     attachments: files,
     summary: String(input.summary || ''),
     context: clip(String(input.context || '').trim() || known, 4000),
+    contracts: clip(String(input.contracts || '').trim(), 4000),
     report: '',
     status: mode === 'plan' ? 'planning' : 'planned',
     mode,
+    preset,
+    maxTokens,
+    budgetPaused: false,
+    mergeConflict: null,
+    finalMergeCheck: null,
     origin: input.origin === 'claude' ? 'claude' : 'board',
     approval: ['auto', 'each'].includes(input.approval) ? input.approval : settings.run.approval,
     autoStart: input.autoStart !== false,
@@ -681,7 +779,7 @@ export async function createMission(input) {
     leaderAssign: parseAssign(input.leaderAssign) ? input.leaderAssign : input.leaderAssign === 'auto' ? 'auto' : thread.leaderAssign || 'auto',
     // What the leader checks. A Claude session that leads through the tools reviews the work itself.
     // (When the session only hands the request over and the team's leader plans, the leader checks as usual.)
-    review: REVIEW_SCOPES.includes(input.review) ? input.review : (input.origin === 'claude' && mode === 'manual') || input.session ? 'off' : thread.review || settings.run.review,
+    review: REVIEW_SCOPES.includes(input.review) ? input.review : (input.origin === 'claude' && mode === 'manual') || input.session ? 'off' : presetRun?.review || thread.review || settings.run.review,
     finalRounds: 0,
     // What the user asked for after the first goal, handled inside this mission.
     requests: [],
@@ -689,7 +787,7 @@ export async function createMission(input) {
     // A mission that continues an existing Claude session must run where that session lives.
     inplace: input.inplace === true || input.where === 'here' || Boolean(input.session),
     // 'full' gives this mission's agents the user's MCP servers, skills and plugins; null follows the settings.
-    toolset: ['lean', 'full'].includes(input.toolset) ? input.toolset : null,
+    toolset: ['lean', 'full'].includes(input.toolset) ? input.toolset : ['lean', 'full'].includes(presetRun?.toolset) ? presetRun.toolset : null,
     note: null,
     worktree: null,
     // How often the user had it done again.
@@ -715,6 +813,7 @@ export async function createMission(input) {
                   id: String(input.session.id),
                   title: clip(String(input.session.title || ''), 120),
                   context: Number(input.session.context) || null,
+                  ...(input.session.account ? { account: String(input.session.account) } : {}),
                 }
               : null,
           },
@@ -903,20 +1002,44 @@ function takeover(failed, avoid, workspace) {
   const tried = new Set([failed, ...avoidedOf(avoid)]);
   const order = routingOrder(getSettings());
   const at = order.indexOf(failed);
-  return [...order.slice(at + 1), ...order.slice(0, at)].find((id) => !tried.has(id) && providers.availability(id).ok) || null;
+  const takes = (id) => {
+    const now = providers.availability(id);
+    return now.ok || now.spare;
+  };
+  return [...order.slice(at + 1), ...order.slice(0, at)].find((id) => !tried.has(id) && takes(id)) || null;
 }
 
-/** The providers that can have several accounts signed in. The user chooses the one in use. */
-const ACCOUNT_PROVIDERS = ['google', 'chatgpt'];
+/** The providers whose seats can move work to another account of their own. */
+const ACCOUNT_PROVIDERS = ['google', 'claude', 'chatgpt'];
 
 /**
- * Whether a provider itself goes on with work one of its accounts has dropped: the user has put
- * another account in use meanwhile. Then nobody has to take over.
+ * Whether a provider itself goes on with work one of its accounts has dropped: another account
+ * is in use by now, or Workboard may move to one (see makeWay). Then nobody has to take over.
  */
 function staysOnProvider(run, failKind) {
   if (!ACCOUNT_PROVIDERS.includes(run.provider) || !['limit', 'auth'].includes(failKind)) return false;
   const now = providers.availability(run.provider, run.provider === 'google' ? { model: run.model } : {});
-  return now.ok && now.account !== run.account;
+  return Boolean(now.spare || (now.ok && now.account !== run.account));
+}
+
+/** Move work to another account of the provider, when that is all it takes. */
+function moveAccountWay(route) {
+  const move = route.provider === 'claude' ? claude.makeWay() : Promise.resolve(null);
+  return move.catch((error) => console.error(`[workboard] change of ${LABEL[route.provider]} account:`, error));
+}
+const changing = (provider) => `Đang chuyển sang tài khoản ${LABEL[provider]} khác`;
+
+/**
+ * A route, once Claude has moved to another account when that is all it takes. Work that has a
+ * place in the queue does not wait here: the scheduler has Claude move, and comes back to it.
+ */
+async function settled(decide) {
+  let route = decide();
+  for (let i = 0; route.wait?.spare && i < 5; i += 1) {
+    await moveAccountWay(route);
+    route = decide();
+  }
+  return route;
 }
 
 /** Whether the run that did a piece of work can be continued in its own session now. */
@@ -924,6 +1047,7 @@ function reachable(run) {
   if (!run?.sessionId) return false;
   // A conversation with Google or ChatGPT lives in the account that held it.
   if (run.provider === 'google') return providers.availability(run.provider, { account: run.account || google.MACHINE, model: run.model }).ok;
+  if (run.provider === 'claude') return providers.availability(run.provider, { account: run.account || claude.MACHINE }).ok;
   if (run.provider === 'chatgpt') return providers.availability(run.provider, { account: run.account || chatgpt.MACHINE }).ok;
   return providers.availability(run.provider).ok;
 }
@@ -1013,15 +1137,25 @@ function availabilityNow(avoid) {
   return out;
 }
 
+/** Missions whose plan waits the moment Claude takes to move to another account. */
+const arranging = new Set();
+
 /** @param o.stalls  how often in a row a limit has already cut this planning off */
 export async function planMission(missionId, { avoid = null, stalls = 0 } = {}) {
   notRedoing(missionId);
   const mission = needMission(missionId);
   const go = mission.redone || 0;
   const workspace = needWorkspace(mission.workspaceId);
-  if (liveRunsOf(missionId).some((r) => r.kind === 'plan')) fail(409, 'Trưởng nhóm đang lập kế hoạch cho nhiệm vụ này.');
+  if (arranging.has(missionId) || liveRunsOf(missionId).some((r) => r.kind === 'plan')) fail(409, 'Trưởng nhóm đang lập kế hoạch cho nhiệm vụ này.');
   if (tasksOf(missionId).some((t) => t.attempts > 0)) fail(409, 'Nhiệm vụ đã có việc chạy rồi. Hãy tạo nhiệm vụ mới để lập kế hoạch lại.');
-  const route = leaderRoute(mission, workspace, avoid);
+  let route = leaderRoute(mission, workspace, avoid);
+  if (route.wait?.spare) {
+    arranging.add(missionId);
+    setMission(missionId, { status: 'planning', note: changing(route.provider), planWait: null });
+    route = await settled(() => leaderRoute(mission, workspace, avoid)).finally(() => arranging.delete(missionId));
+    // Deleted or given up meanwhile.
+    if (store.get('missions', missionId)?.status !== 'planning' || overtaken(missionId, go)) return;
+  }
   if (route.wait) {
     // Written once the leader can take work (see schedule). Anything else needs the user.
     const planWait = opensLater(route) ? { ...waitOn(route), stalls } : null;
@@ -1035,6 +1169,8 @@ export async function planMission(missionId, { avoid = null, stalls = 0 } = {}) 
   }
   setMission(missionId, { status: 'planning', note: null, planWait: null });
   const repo = await git.repoInfo(workspace.path);
+  if (overtaken(missionId, go)) return;
+  const ctxNotes = await contextNotesFor(store.get('threads', mission.threadId), workspace, missionId);
   if (overtaken(missionId, go)) return;
   let entries = [];
   try {
@@ -1074,7 +1210,8 @@ export async function planMission(missionId, { avoid = null, stalls = 0 } = {}) 
         repo,
         entries,
         left: mission.leftFiles || [],
-        line: lineBrief(store.get('threads', mission.threadId), missionId),
+        line: ctxNotes.line,
+        projectMemory: ctxNotes.projectMemory,
         checks: checksOf(workspace),
         // On "auto" the leader marks the tasks that need the full tool profile; otherwise there is nothing to choose.
         tools: getSettings().run.toolset === 'auto' && !mission.toolset ? inventoryText(toolInventory(workspace.path)) : '',
@@ -1097,15 +1234,17 @@ export async function planMission(missionId, { avoid = null, stalls = 0 } = {}) 
         if (!plan) return planFailed(missionId, 'Trưởng nhóm không trả về kế hoạch đúng định dạng.');
         try {
           const records = applyPlan(fresh, plan, { decided: true });
+          const contracts = clip(String(plan.contracts || '').trim(), 4000);
           setMission(missionId, {
             title: clip(String(plan.title || fresh.title), 90),
             summary: String(plan.summary || ''),
             context: clip(String(plan.context || '').trim(), 4000),
+            ...(contracts ? { contracts } : {}),
             status: 'planned',
             note: null,
           });
           feed(missionId, 'plan', `Kế hoạch có ${records.length} việc`);
-          keepNotes(fresh, plan);
+          await keepNotes(fresh, plan);
           if (fresh.autoStart) await startMission(missionId);
           else notify('plan', 'Kế hoạch đã sẵn sàng', fresh.title, { missionId });
         } catch (error) {
@@ -1131,21 +1270,30 @@ export async function planMission(missionId, { avoid = null, stalls = 0 } = {}) 
   );
 }
 
-/** What the leader learnt while planning stays with the line of work, for the next request. */
-function keepNotes(mission, plan) {
+/** What the leader learnt while planning stays with the line of work (and project), for the next request. */
+async function keepNotes(mission, plan) {
+  const workspace = store.get('workspaces', mission.workspaceId);
+  const sha = workspace ? workspace.repo?.sha || (await git.head(workspace.path))?.sha || null : null;
   const thread = mission.threadId ? store.get('threads', mission.threadId) : null;
-  if (!thread) return;
-  const patch = {};
-  if (thread.autoTitle && plan.title) {
-    patch.title = clip(String(plan.title), 90);
-    patch.autoTitle = false;
+  if (thread) {
+    const patch = {};
+    if (thread.autoTitle && plan.title) {
+      patch.title = clip(String(plan.title), 90);
+      patch.autoTitle = false;
+    }
+    if (!thread.memoryLock) {
+      // The first plan's shared context is a fair first note; later plans say what to change.
+      const notes = clip(String(plan.notes || '').trim() || (thread.memory ? '' : String(plan.context || '').trim()), 3000);
+      if (notes && notes !== thread.memory) Object.assign(patch, { memory: notes, memoryBy: 'leader', memoryAt: now(), memorySha: sha });
+    }
+    if (Object.keys(patch).length) store.update('threads', thread.id, patch);
   }
-  if (!thread.memoryLock) {
-    // The first plan's shared context is a fair first note; later plans say what to change.
-    const notes = clip(String(plan.notes || '').trim() || (thread.memory ? '' : String(plan.context || '').trim()), 3000);
-    if (notes && notes !== thread.memory) Object.assign(patch, { memory: notes, memoryBy: 'leader', memoryAt: now() });
+  if (workspace && !workspace.memoryLock) {
+    const projectNotes = clip(String(plan.projectNotes || '').trim(), 3000);
+    if (projectNotes && projectNotes !== workspace.memory) {
+      store.update('workspaces', workspace.id, { memory: projectNotes, memoryBy: 'leader', memoryAt: now(), memorySha: sha });
+    }
   }
-  if (Object.keys(patch).length) store.update('threads', thread.id, patch);
 }
 
 function planFailed(missionId, message) {
@@ -1157,13 +1305,26 @@ function planFailed(missionId, message) {
 
 // ====================================================================== missions
 
+/** What a mission that is done again adds to its names: the go it is on. */
+const nth = (mission) => (mission.redone ? `-${mission.redone + 1}` : '');
+
+// What a task's folder adds to the path of its mission's, beside which it stands (see prepareWork), and
+// room for files the team makes that are longer than any the project has.
+const PATH_SPARE = 35;
+
+/** The branch and the folder of a mission. The folder's name says what it is, or is short where the project's own paths leave no room for that. */
+async function placeFor(mission, workspace, repo, sha) {
+  const name = `${slugify(mission.title, 28)}-${mission.id.slice(-6)}${nth(mission)}`;
+  const full = path.join(paths.worktrees, `${slugify(workspace.name, 20)}-${workspace.id.slice(-4)}`, name);
+  const fits = full.length + PATH_SPARE <= (await git.roomFor(repo, sha));
+  return { branch: `wb/${name}`, target: fits ? full : path.join(paths.worktrees, `${mission.id.slice(2)}${nth(mission)}`) };
+}
+
 /**
  * A mission in a folder without git: Workboard's private repository for the folder, a snapshot
  * of the folder as it is, and the mission's branch from there. Everything after that (task
  * branches, merges, the hand-over into the folder) is the same as for a real repository.
  */
-const nth = (mission) => (mission.redone ? `-${mission.redone + 1}` : '');
-
 async function shadowWorktree(mission, workspace) {
   const gitDir = await git.ensureShadow(shadowOf(workspace));
   const snap = gitDir ? await git.snapshot(gitDir, null, { tree: workspace.path }) : null;
@@ -1171,16 +1332,14 @@ async function shadowWorktree(mission, workspace) {
     feed(mission.id, 'note', 'Không chụp được thư mục dự án vào kho git riêng của Workboard: agent sửa thẳng trong thư mục');
     return;
   }
-  const name = `${slugify(mission.title, 28)}-${mission.id.slice(-6)}${nth(mission)}`;
-  const branch = `wb/${name}`;
-  const target = path.join(paths.worktrees, `${slugify(workspace.name, 20)}-${workspace.id.slice(-4)}`, name);
-  const made = await git.createWorktreeAt(gitDir, target, branch, snap.sha);
+  const { branch, target } = await placeFor(mission, workspace, gitDir, snap.sha);
+  const made = await git.createWorktreeAt(gitDir, target, branch, snap.sha, sharedOf(workspace));
   if (!made.ok) {
     feed(mission.id, 'note', `Không tạo được thư mục làm việc riêng (${clip(made.error, 160)}): agent sửa thẳng trong thư mục`);
     return;
   }
   await git.carryClaudeDir(workspace.path, target);
-  const links = await git.linkShared(workspace.path, target, sharedOf(workspace), { gitDir });
+  const links = await git.linkShared(workspace.path, target, sharedOf(workspace), { gitDir, envMode: envModeOf(workspace) });
   // There is no branch of the user's to merge into: the result is always handed over into the folder.
   setMission(mission.id, { worktree: { path: target, branch, baseBranch: null, baseSha: snap.sha, startSha: snap.sha, links, line: false, direct: true, repo: gitDir } });
   feed(mission.id, 'note', 'Thư mục không dùng git: Workboard giữ một kho git riêng cho nó, ngoài thư mục dự án, nên đội vẫn chia nhánh, làm song song rồi gộp. Xong thì thay đổi được đưa thẳng vào thư mục dự án');
@@ -1223,16 +1382,14 @@ async function ensureWorktree(mission, workspace) {
     if (snap) at = { branch: head.branch, sha: snap.sha };
     else feed(mission.id, 'note', 'Không đọc được trạng thái hiện tại của thư mục dự án (git đang bận hoặc đang gộp dở): đội bắt đầu từ commit gần nhất, chưa thấy các thay đổi chưa commit của bạn');
   }
-  const name = `${slugify(mission.title, 28)}-${mission.id.slice(-6)}${nth(mission)}`;
-  const branch = `wb/${name}`;
-  const target = path.join(paths.worktrees, `${slugify(workspace.name, 20)}-${workspace.id.slice(-4)}`, name);
-  const made = await git.createWorktreeAt(workspace.path, target, branch, at.sha);
+  const { branch, target } = await placeFor(mission, workspace, workspace.path, at.sha);
+  const made = await git.createWorktreeAt(workspace.path, target, branch, at.sha, sharedOf(workspace));
   if (!made.ok) {
     feed(mission.id, 'note', `Không tạo được nhánh riêng (${clip(made.error, 160)}): agent sửa thẳng trong thư mục dự án`);
     return;
   }
   await git.carryClaudeDir(workspace.path, target);
-  const links = await git.linkShared(workspace.path, target, sharedOf(workspace));
+  const links = await git.linkShared(workspace.path, target, sharedOf(workspace), { envMode: envModeOf(workspace) });
   setMission(mission.id, { worktree: { path: target, branch, baseBranch: at.branch, baseSha: at.sha, startSha: at.sha, links, line, direct } });
   feed(
     mission.id,
@@ -1291,12 +1448,17 @@ async function beginMission(missionId) {
   const workspace = needWorkspace(mission.workspaceId);
   if (!tasksOf(missionId).length) fail(409, 'Nhiệm vụ chưa có việc nào. Hãy lập kế hoạch hoặc thêm việc.');
   if (['done', 'discarded', 'planning', 'wrapping', 'checking', 'verifying'].includes(mission.status)) fail(409, 'Nhiệm vụ này không ở trạng thái có thể chạy.');
+  const cap = missionCapFor(mission);
+  if (cap > 0) {
+    const used = missionTokensFor(missionId);
+    if (used >= cap) fail(409, `Nhiệm vụ đã chạm trần token (${fmtTokens({ in: used })} / ${fmtTokens({ in: cap })}). Hãy tăng trần token hoặc đặt 0 trước khi chạy tiếp.`);
+  }
   // Setting up the folder of a large project takes a while; the board says so instead of asking for a start.
   setMission(missionId, { starting: now() });
   await ensureWorktree(mission, workspace);
   // Records are updated in place, so "is this the first start" has to be read before the update.
   const firstStart = !mission.startedAt;
-  setMission(missionId, { status: 'running', note: null, finalWait: null, starting: null, startedAt: mission.startedAt || now() });
+  setMission(missionId, { status: 'running', note: null, finalWait: null, budgetPaused: false, starting: null, startedAt: mission.startedAt || now() });
   if (firstStart) {
     feed(missionId, 'start', 'Bắt đầu chạy');
     // Two missions that are both unmerged and edit the same file will collide when they are merged.
@@ -1346,7 +1508,7 @@ async function finishMission(mission) {
       if (ran === null) return tick();
       mission = store.get('missions', mission.id);
     }
-    if (wantsFinal(mission, tasks)) {
+    if (wantsFinal(mission, tasks, workspace)) {
       const outcome = await finalReview(mission.id);
       // Work was sent back or added, or the leader has to wait: the mission is running and will come back here.
       if (['reopened', 'waiting', 'gone'].includes(outcome) || dropped()) return;
@@ -1358,7 +1520,8 @@ async function finishMission(mission) {
     }
     const wantReport = getSettings().run.autoReport && mission.origin !== 'claude' && tasks.length > 1 && !mission.report;
     if (wantReport) {
-      const route = decideRoute({ ...routeArgs(workspace), tier: 'light', availability: availabilityNow() });
+      const route = await settled(() => decideRoute({ ...routeArgs(workspace), tier: 'light', availability: availabilityNow() }));
+      if (gone(mission.id) || dropped()) return;
       if (!route.wait) {
         setMission(mission.id, { status: 'wrapping' });
         const run = store.insert('runs', {
@@ -1434,10 +1597,27 @@ async function finishMission(mission) {
 //   that are exactly what the team merged against;
 // - the result stays reachable under refs/workboard/<mission> until the mission is deleted.
 
+/** A4: Files changed by a task that fall outside its thread's declared scope (unless approved). */
+function outsideScopeFiles(task, mission) {
+  if (!task || !mission || task.scopeApproved) return [];
+  const thread = mission.threadId ? store.get('threads', mission.threadId) : null;
+  if (!thread?.scope?.length) return [];
+  const scopeClaims = thread.scope.map(normClaim).filter(Boolean);
+  if (!scopeClaims.length) return [];
+  return (task.changedFiles || []).filter((file) => !pathInClaims(file, scopeClaims));
+}
+
 /** Why a finished mission is not handed over by itself, or null. */
 function holdReason(mission) {
   if (mission.verdict?.verdict === 'fix') return 'trưởng nhóm chưa duyệt kết quả';
-  if (mission.checks?.results?.length && mission.checks.ok === false) return 'lệnh kiểm tra của dự án đang lỗi';
+  const scopeTask = tasksOf(mission.id).find((t) => isWriter(t) && t.status !== 'skipped' && outsideScopeFiles(t, mission).length > 0);
+  if (scopeTask) return 'còn việc sửa tệp ngoài thư mục của luồng chưa được duyệt';
+  const bads = mission.checks?.ok === false ? (mission.checks.results || []).filter((r) => !r.ok) : [];
+  const blocking = bads.filter((r) => r.baseline?.preExistingOnly !== true);
+  if (blocking.length) {
+    const bad = blocking[0];
+    return bad.timedOut ? 'lệnh kiểm tra của dự án chạy quá lâu nên đã dừng, chưa biết kết quả có ổn không' : 'lệnh kiểm tra của dự án đang lỗi';
+  }
   return null;
 }
 
@@ -1445,6 +1625,38 @@ const delivering = new Set();
 const keptRef = (missionId) => `refs/workboard/${missionId}`;
 /** Files of hand-overs that Workboard has committed since: they are the project's now, and are not taken out again. */
 const committedFiles = (d) => [...new Set([...(d?.committed || []), ...(d?.commit ? d.all || d.files || [] : [])])];
+
+/**
+ * The hand-overs of a mission that are still open in the project folder, oldest first. Files the user has
+ * committed with git, past Workboard, are not open any more, nor are those they put back as they were.
+ * @returns goes: { from, to, files, open }, where `open` names the paths left of it (absent: all of them);
+ *   settled: the files that are not open any more; stays: those of them that the project has kept
+ */
+async function openHandOvers(mission, workspace) {
+  const d = mission.worktree?.delivered;
+  const goes = !d || d.undone || d.commit ? [] : [...(d.past || []), { from: d.from, to: d.to, files: d.files || [] }].filter((go) => go.files.length);
+  const none = { goes, settled: new Set(), stays: [] };
+  // A folder without git has no commits.
+  if (!goes.length || mission.worktree.repo) return none;
+  const paths = await Promise.all(goes.map((go) => go.open || git.changedBetween(workspace.path, go.from, go.to)));
+  let done = await git.asCommitted(workspace.path, [...new Set(paths.flat())]);
+  if (!done) fail(409, 'Không đọc được trạng thái hiện tại của thư mục dự án (git đang bận, hoặc đang gộp dở). Thử lại sau.');
+  if (done.length && d.head && d.head === (await git.tip(workspace.path))) {
+    // Nobody has committed since. A file that is as it was handed over is then one the team itself brought back
+    // to the last commit, over an edit of the user's: that one is still to be taken out.
+    const other = new Set(await git.changedBetween(workspace.path, d.to, 'HEAD'));
+    done = done.filter((file) => other.has(file));
+  }
+  if (!done.length) return none;
+  const settled = new Set(done);
+  const left = (list) => list.filter((file) => !settled.has(file));
+  const since = new Set(await git.changedBetween(workspace.path, goes[0].from, 'HEAD'));
+  return {
+    goes: goes.map((go, i) => ({ ...go, files: left(go.files), open: left(paths[i]) })).filter((go) => go.open.length),
+    settled,
+    stays: done.filter((file) => since.has(file)),
+  };
+}
 
 export async function deliverMission(missionId, { auto = false } = {}) {
   await recorded(missionId);
@@ -1470,6 +1682,7 @@ export async function deliverMission(missionId, { auto = false } = {}) {
       if (current.changed) {
         const synced = await git.mergeInto(wt.path, current.sha, 'wb: cập nhật từ thư mục dự án');
         if (!synced.ok) {
+          setMission(missionId, { mergeConflict: { files: synced.conflicts, targetBranch: wt.baseBranch || null, direct: true, at: now() } });
           fail(
             409,
             `Trong lúc đội làm, bạn đã sửa đúng chỗ đội cũng sửa${synced.conflicts.length ? ` ở: ${synced.conflicts.slice(0, 6).join(', ')}` : ''}. Chưa ghi gì vào thư mục dự án. Hãy xem thay đổi của nhiệm vụ rồi nhắn đội sửa theo bản của bạn, hoặc hoàn lại phần bạn sửa ở các tệp đó rồi bấm lại`,
@@ -1481,6 +1694,8 @@ export async function deliverMission(missionId, { auto = false } = {}) {
       }
       const tip = await git.tip(wt.path);
       const files = await git.changedBetween(repoOf(mission, workspace), base, tip);
+      // What the user has committed of the earlier hand-overs, read while the folder still shows it.
+      const earlier = await openHandOvers(mission, workspace);
       if (files.length) {
         const applied = await git.applyDiff(repoOf(mission, workspace), base, tip, { tree: treeOf(mission, workspace) });
         if (!applied.ok) fail(409, `Thư mục dự án không còn đúng như lúc đội gộp, nên không ghi gì cả: ${clip(applied.error, 300)}`);
@@ -1492,15 +1707,16 @@ export async function deliverMission(missionId, { auto = false } = {}) {
       const count = (wt.delivered?.count || 0) + 1;
       // Everything this mission has put into the folder that is not committed yet: what a commit takes.
       const open = wt.delivered && !wt.delivered.commit && !wt.delivered.undone ? wt.delivered : null;
-      const all = [...new Set([...(open?.all || open?.files || []), ...files])];
+      const all = [...new Set([...(open?.all || open?.files || []).filter((file) => !earlier.settled.has(file)), ...files])];
       // ... and hand-over by hand-over, oldest first: what taking them out again needs.
-      const past = open ? [...(open.past || []), { from: open.from, to: open.to, files: open.files || [] }].filter((d) => d.files.length) : [];
-      const committed = committedFiles(wt.delivered);
+      const past = earlier.goes;
+      const committed = [...new Set([...committedFiles(wt.delivered), ...earlier.stays])];
       setMission(missionId, {
         status: 'done',
         endedAt: mission.endedAt || now(),
         note: null,
-        worktree: { ...store.get('missions', missionId).worktree, parked: true, headSha: tip, delivered: { at: now(), from: base, to: tip, files, all, past, committed, count, auto, commit: null } },
+        mergeConflict: null,
+        worktree: { ...store.get('missions', missionId).worktree, parked: true, headSha: tip, delivered: { at: now(), from: base, to: tip, head: wt.repo ? null : await git.tip(workspace.path), files, all, past, committed, count, auto, commit: null } },
       });
       feed(
         missionId,
@@ -1559,10 +1775,10 @@ function wake(mission, workspace) {
     const wt = mission.worktree;
     const snap = await git.snapshot(repoOf(mission, workspace), wt.headSha, { tree: treeOf(mission, workspace) });
     if (!snap) throw new Error('Không đọc được trạng thái hiện tại của thư mục dự án (git đang bận, hoặc đang gộp dở).');
-    const made = await git.createWorktreeAt(repoOf(mission, workspace), wt.path, wt.branch, snap.sha);
+    const made = await git.createWorktreeAt(repoOf(mission, workspace), wt.path, wt.branch, snap.sha, sharedOf(workspace));
     if (!made.ok) throw new Error(`Không mở lại được thư mục làm việc: ${clip(made.error, 200)}`);
     await git.carryClaudeDir(workspace.path, wt.path);
-    const links = await git.linkShared(workspace.path, wt.path, sharedOf(workspace), { gitDir: wt.repo || null });
+    const links = await git.linkShared(workspace.path, wt.path, sharedOf(workspace), { gitDir: wt.repo || null, envMode: envModeOf(workspace) });
     store.update('missions', mission.id, { worktree: { ...store.get('missions', mission.id).worktree, parked: false, baseSha: snap.sha, links } });
     feed(mission.id, 'note', `Mở lại thư mục làm việc của nhiệm vụ, từ trạng thái hiện tại của thư mục dự án${snap.changed ? ' (gồm cả những gì bạn sửa sau lần giao trước)' : ''}`);
   })().finally(() => waking.delete(mission.id));
@@ -1573,27 +1789,26 @@ function wake(mission, workspace) {
 /**
  * Take what the mission put into the project folder out again: every hand-over that is not committed,
  * the newest first. Refused when those files were edited since; then all of it stays as it is.
- * @returns the files that were taken back
+ * @returns files: what was taken out; stays: what the user has committed with git and is the project's now
  */
 async function undoDelivery(mission, workspace) {
   const d = mission.worktree?.delivered;
-  if (!d || d.undone) return [];
-  const goes = [...(d.past || []), { from: d.from, to: d.to, files: d.files || [] }].filter((go) => go.files.length);
-  if (!goes.length) return [];
+  if (!d || d.undone || !(d.files?.length || d.past?.length)) return { files: [], stays: [] };
   if (d.commit) fail(409, `Lần giao này đã được commit (${String(d.commit.sha).slice(0, 8)}). Hãy hoàn lại bằng git nếu cần.`);
   const repo = repoOf(mission, workspace);
   const tree = treeOf(mission, workspace);
+  const { goes, stays } = await openHandOvers(mission, workspace);
   const taken = [];
   for (const go of [...goes].reverse()) {
-    const undone = await git.applyDiff(repo, go.from, go.to, { reverse: true, tree });
+    const undone = await git.applyDiff(repo, go.from, go.to, { reverse: true, tree, only: go.open });
     if (!undone.ok) {
       // Taken out in part is worse than not at all.
-      for (const back of taken.reverse()) await git.applyDiff(repo, back.from, back.to, { tree });
+      for (const back of taken.reverse()) await git.applyDiff(repo, back.from, back.to, { tree, only: back.open });
       fail(409, `Các tệp đội đã đổi đã được sửa tiếp nên không tự gỡ ra được, thư mục dự án giữ nguyên: ${clip(undone.error, 240)}. Hãy hoàn lại bằng trình soạn thảo.`);
     }
     taken.push(go);
   }
-  return [...new Set(goes.flatMap((go) => go.files))];
+  return { files: [...new Set(goes.flatMap((go) => go.files))], stays };
 }
 
 // ====================================================================== the project's own checks
@@ -1603,15 +1818,20 @@ async function undoDelivery(mission, workspace) {
 // no tokens, they give a plain yes or no, and the leader's review reads their
 // outcome instead of spending steps on running them.
 
-const CHECK_TIMEOUT = 5 * 60_000;
+// Long enough for the whole test suite of a grown project, on a machine that the team keeps busy meanwhile.
+export const CHECK_MINUTES = 15;
+const CHECK_TIMEOUT = CHECK_MINUTES * 60_000;
+const QUICK_CHECK_TIMEOUT = 2 * 60_000;
 
 /** missionId -> the check command that is running for it now, and whether its answer still matters. */
 const verifying = new Map();
+/** C1: `${workspaceId}:${startSha}:${command}` -> baseline check result at startSha. */
+const baselineCache = new Map();
 
 function runCommand(command, cwd, timeoutMs, onStart) {
   return new Promise((resolve) => {
     const started = Date.now();
-    let output = '';
+    const buf = createLogBuffer(8000);
     let timedOut = false;
     let child;
     try {
@@ -1623,7 +1843,7 @@ function runCommand(command, cwd, timeoutMs, onStart) {
     }
     onStart?.(child);
     const keep = (chunk) => {
-      output = (output + chunk.toString('utf8').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')).slice(-8000);
+      buf.push(chunk.toString('utf8'));
     };
     child.stdout.on('data', keep);
     child.stderr.on('data', keep);
@@ -1633,13 +1853,35 @@ function runCommand(command, cwd, timeoutMs, onStart) {
     }, timeoutMs);
     child.on('error', (error) => {
       clearTimeout(timer);
-      resolve({ code: -1, output: `${output}\n${error.message}`.trim(), ms: Date.now() - started, timedOut });
+      resolve({ code: -1, output: `${buf.toString()}\n${error.message}`.trim(), ms: Date.now() - started, timedOut });
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve({ code: code ?? -1, output: output.trim(), ms: Date.now() - started, timedOut });
+      resolve({ code: code ?? -1, output: buf.toString().trim(), ms: Date.now() - started, timedOut });
     });
   });
+}
+
+/** C1: Run a failing check command once at the mission's startSha in a temporary worktree to separate pre-existing errors. */
+async function runBaselineCheck(mission, workspace, startSha, command) {
+  const key = `${workspace.id}:${startSha}:${command}`;
+  if (baselineCache.has(key)) return baselineCache.get(key);
+  const repo = repoOf(mission, workspace);
+  const tmpId = uid('b');
+  const tmpDir = path.join(paths.worktrees, `_base-${tmpId}`);
+  const tmpBranch = `wb-base/${tmpId}`;
+  const made = await git.createWorktreeAt(repo, tmpDir, tmpBranch, startSha, sharedOf(workspace));
+  if (!made.ok) return null;
+  let links = [];
+  try {
+    links = await git.linkShared(workspace.path, tmpDir, sharedOf(workspace), { gitDir: mission.worktree?.repo || null, envMode: envModeOf(workspace) });
+    const r = await runCommand(command, tmpDir, CHECK_TIMEOUT);
+    const res = { ok: r.code === 0 && !r.timedOut, code: r.code, timedOut: r.timedOut, output: r.output };
+    baselineCache.set(key, res);
+    return res;
+  } finally {
+    await git.removeWorktree(repo, tmpDir, tmpBranch, links);
+  }
 }
 
 function wantsVerify(mission, workspace, tasks) {
@@ -1676,13 +1918,22 @@ export function verifyMission(missionId, { auto = false } = {}) {
     for (const command of commands) {
       const r = await runCommand(command, cwd, CHECK_TIMEOUT, (child) => (current.child = child));
       if (current.dropped) break;
-      results.push({ command, ok: r.code === 0 && !r.timedOut, code: r.code, ms: r.ms, timedOut: r.timedOut, output: r.output });
+      const entry = { command, ok: r.code === 0 && !r.timedOut, code: r.code, ms: r.ms, timedOut: r.timedOut, output: r.output };
+      if (!entry.ok && !entry.timedOut && isolated(mission)) {
+        const startSha = mission.worktree?.startSha || mission.worktree?.baseSha;
+        if (startSha) {
+          const baseRes = await runBaselineCheck(mission, workspace, startSha, command);
+          if (baseRes) entry.baseline = compareBaselineCheck(baseRes, entry);
+        }
+      }
+      results.push(entry);
       // After a failure the later commands would only repeat the news.
-      if (!results.at(-1).ok) break;
+      if (!entry.ok) break;
     }
     verifying.delete(missionId);
     const ok = results.every((r) => r.ok);
     const bad = results.find((r) => !r.ok);
+    const preExistingOnly = !ok && results.filter((r) => !r.ok).every((r) => r.baseline?.preExistingOnly === true);
     const at = store.get('missions', missionId);
     if (!at) return null;
     if (current.dropped || overtaken(missionId, go)) {
@@ -1694,9 +1945,13 @@ export function verifyMission(missionId, { auto = false } = {}) {
     feed(
       missionId,
       ok ? 'verify-ok' : 'verify-bad',
-      ok ? `Lệnh kiểm tra của dự án chạy qua (${results.map((r) => r.command).join(', ')})` : `Lệnh kiểm tra lỗi: ${bad.command}${bad.timedOut ? ' (quá 5 phút, đã dừng)' : ` (mã ${bad.code})`}`,
+      ok
+        ? `Lệnh kiểm tra của dự án chạy qua (${results.map((r) => r.command).join(', ')})`
+        : preExistingOnly
+          ? `Lệnh kiểm tra lỗi (${bad.command}), nhưng chỉ gồm lỗi đã có sẵn ở mã gốc nên không chặn bàn giao`
+          : `Lệnh kiểm tra lỗi: ${bad.command}${bad.timedOut ? ` (quá ${CHECK_MINUTES} phút, đã dừng)` : ` (mã ${bad.code})`}`,
     );
-    if (!ok) notify('failed', 'Lệnh kiểm tra của dự án lỗi', `${mission.title}: ${bad.command}`, { missionId });
+    if (!ok && !preExistingOnly) notify('failed', bad.timedOut ? `Lệnh kiểm tra chạy quá ${CHECK_MINUTES} phút nên đã dừng` : 'Lệnh kiểm tra của dự án lỗi', `${mission.title}: ${bad.command}`, { missionId });
     bump(missionId);
     return store.get('missions', missionId);
   });
@@ -1735,19 +1990,80 @@ function checkRoute(mission, workspace, prior, cwd, avoid) {
   return seeing(decideRoute({ ...routeArgs(workspace), assign: mission.leaderAssign, availability: availabilityNow(avoid), isLeader: true }), mission, { pinned: Boolean(parseAssign(mission.leaderAssign)) });
 }
 
-/** A worker reports its task done. The leader reads it first when the mission asks for that. */
+/** A worker reports its task done. Run quickChecks first (C2), then let the leader read it when policy/risk asks (C5). */
 async function afterWork(taskId, { quiet = false } = {}) {
-  const task = store.get('tasks', taskId);
+  let task = store.get('tasks', taskId);
   const mission = task && store.get('missions', task.missionId);
-  if (!task || !mission) return;
-  if (!checksTasks(mission) || !isWriter(task)) await acceptTask(taskId, { quiet });
+  const workspace = task && store.get('workspaces', task.workspaceId);
+  if (!task || !mission || !workspace) return;
+
+  // C2: Fast local checks right after a writer finishes, before spending a leader review run.
+  const qCmds = quickChecksOf(workspace);
+  if (isWriter(task) && qCmds.length && workspace.settings?.autoQuickCheck !== false && !quiet && !redoing.has(mission.id)) {
+    const cwd = cwdFor(task, mission, workspace);
+    const results = [];
+    for (const command of qCmds) {
+      const r = await runCommand(command, cwd, QUICK_CHECK_TIMEOUT);
+      results.push({ command, ok: r.code === 0 && !r.timedOut, code: r.code, ms: r.ms, timedOut: r.timedOut, output: r.output });
+      if (!results.at(-1).ok) break;
+    }
+    task = store.get('tasks', taskId);
+    if (!task || overtaken(mission.id, mission.redone || 0)) return;
+    const ok = results.every((r) => r.ok);
+    const curSha = isolated(mission) && task.work && !task.work.removed ? await git.tip(task.work.path) : null;
+    const prevQuick = task.quickChecks;
+    store.update('tasks', taskId, { quickChecks: { at: Date.now(), ok, sha: curSha, results } });
+    if (!ok) {
+      const bad = results.find((r) => !r.ok);
+      const prevBad = prevQuick && !prevQuick.ok ? prevQuick.results?.find((r) => !r.ok) : null;
+      const sameSha = Boolean(curSha && prevQuick?.sha && curSha === prevQuick.sha);
+      const repeated = Boolean(prevBad && isRepeatedFailure(prevBad.output || '', bad.output || '', { sameSha }));
+      const sentBack = task.reviewRounds || 0;
+      const max = getSettings().run.reviewRounds;
+      if (repeated || sentBack >= max) {
+        const reason = repeated ? 'Kiểm tra nhanh lặp lại cùng lỗi' : `Kiểm tra nhanh vẫn lỗi sau ${max} lần trả lại`;
+        setTask(taskId, {
+          status: 'blocked',
+          phase: null,
+          needs: { type: 'rejected', text: `${reason} (${bad.command}, mã ${bad.code}):\n${clipCheckOutput(bad.output || '', 1200)}` },
+        });
+        feed(mission.id, 'check-fix', `«${task.title}»: ${reason} (${bad.command}), dừng vòng lặp chờ bạn quyết định`, { taskId });
+        notify('blocked', 'Kiểm tra nhanh không qua', `${task.title}: ${bad.command}`, { missionId: mission.id, taskId });
+        return;
+      }
+      const round = sentBack + 1;
+      const clipped = clipCheckOutput(bad.output || '', 2400);
+      const message = `Quick check failed after your changes (round ${round} of ${max}).\n\nCommand: ${bad.command}\nExit code: ${bad.code}${bad.timedOut ? ' (timed out)' : ''}\n\nOutput:\n${clipped}\n\nFix this failure, verify it passes, and report as before, ending with the STATUS line.`;
+      sendBack(taskId, {
+        message,
+        from: 'task',
+        round,
+        max,
+        note: `Kiểm tra nhanh lỗi (${bad.command}), trả lại sửa lần ${round}/${max}`,
+        feedType: 'check-fix',
+        feedText: `Kiểm tra nhanh «${task.title}» lỗi (${bad.command}), trả thẳng cho agent sửa (lần ${round}/${max})`,
+      });
+      return;
+    }
+    feed(mission.id, 'verify-ok', `Kiểm tra nhanh «${task.title}» qua (${results.map((r) => r.command).join(', ')})`, { taskId });
+  }
+
+  task = store.get('tasks', taskId);
+  if (!task) return;
+  const reviewDecision = isWriter(task) ? effectiveTaskReview(mission, task, workspace) : { check: false, escalated: false, matchedPaths: [] };
+  if (!reviewDecision.check) await acceptTask(taskId, { quiet });
   // Finished in the very moment the mission is put back: the check is owed, and nothing may start now.
   else if (redoing.has(mission.id)) setTask(taskId, { status: 'todo', phase: 'checking', pendingCheck: true });
   else if (quiet) holdCheck(taskId, 'Workboard vừa khởi động lại, lượt soát bắt đầu khi nhiệm vụ chạy tiếp');
-  else await startCheck(taskId);
+  else {
+    if (reviewDecision.escalated) {
+      feed(mission.id, 'note', `«${task.title}» chạm đường dẫn rủi ro cao (${reviewDecision.matchedPaths.slice(0, 4).join(', ')}): tự động nâng mức soát lên từng việc`, { taskId });
+    }
+    await startCheck(taskId);
+  }
 }
 
-/** The work stands: hand it to the user when they approve each task, else merge it. */
+/** The work stands: hand it to the user when they approve each task (or touched outside thread.scope), else merge it. */
 async function acceptTask(taskId, { quiet = false } = {}) {
   const task = store.get('tasks', taskId);
   const mission = task && store.get('missions', task.missionId);
@@ -1758,6 +2074,23 @@ async function acceptTask(taskId, { quiet = false } = {}) {
     const text = task.queuedFix;
     store.update('tasks', taskId, { queuedFix: null });
     askTask(store.get('tasks', taskId), text);
+    return;
+  }
+  const outside = isWriter(task) ? outsideScopeFiles(task, mission) : [];
+  if (outside.length) {
+    const thread = store.get('threads', mission.threadId);
+    setTask(taskId, {
+      status: 'review',
+      phase: null,
+      lastFix: null,
+      needs: {
+        type: 'scope',
+        files: outside,
+        text: `Việc này sửa ${outside.length} tệp ngoài thư mục của luồng (${(thread?.scope || []).join(', ')}): ${outside.slice(0, 6).join(', ')}. Chưa tự gộp: hãy xem thay đổi rồi bấm Duyệt nếu muốn gộp.`,
+      },
+    });
+    feed(mission.id, 'note', `«${task.title}» sửa tệp ngoài thư mục của luồng (${outside.slice(0, 6).join(', ')}): tạm dừng gộp, chờ bạn duyệt`, { taskId });
+    notify('review', 'Việc sửa tệp ngoài thư mục của luồng', `${task.title}: ${outside.slice(0, 4).join(', ')}`, { missionId: mission.id, taskId });
     return;
   }
   if (mission.approval === 'each' && isWriter(task)) {
@@ -1809,9 +2142,20 @@ async function startCheck(taskId, { avoid = null } = {}) {
   const mission = task && store.get('missions', task.missionId);
   const workspace = task && store.get('workspaces', task.workspaceId);
   if (!task || !mission || !workspace) return;
+  const cap = missionCapFor(mission);
+  if (cap > 0) {
+    const used = missionTokensFor(mission.id);
+    if (used >= cap) {
+      setTask(taskId, { status: 'todo', phase: 'checking', pendingCheck: true });
+      pauseForBudget(mission, cap, used);
+      return;
+    }
+  }
   const cwd = cwdFor(task, mission, workspace);
   const prior = task.checkRunId ? store.get('runs', task.checkRunId) : null;
-  const route = checkRoute(mission, workspace, prior, cwd, avoid);
+  const go = mission.redone || 0;
+  const route = await settled(() => checkRoute(mission, workspace, prior, cwd, avoid));
+  if (gone(mission.id) || !store.get('tasks', taskId) || overtaken(mission.id, go)) return;
   if (opensLater(route)) return holdCheck(taskId, route.wait.reason, task.checkStalls);
   if (route.wait) {
     await unchecked(taskId, `Trưởng nhóm chưa soát được (${route.wait.reason})`);
@@ -1918,19 +2262,32 @@ async function onCheckExit(taskId, runId, out, proc, { avoid }) {
     return;
   }
   const what = verdict.fix || verdict.summary;
-  if (sentBack >= max) {
+  const curSha = isolated(mission) && task.work && !task.work.removed ? await git.tip(task.work.path) : null;
+  const prevFix = (task.reviews || []).filter((r) => r.verdict === 'fix').at(-1);
+  const prevText = prevFix ? `${prevFix.summary || ''}\n${prevFix.fix || ''}` : '';
+  const curText = `${verdict.summary || ''}\n${verdict.fix || ''}`;
+  const sameSha = Boolean(curSha && task.lastCheckSha && curSha === task.lastCheckSha);
+  const repeated = sentBack >= 2 && isRepeatedFailure(prevText, curText, { sameSha });
+  if (sentBack >= max || repeated) {
+    const whyStop =
+      sentBack >= max
+        ? `Trưởng nhóm vẫn chưa duyệt sau ${max} lần trả lại`
+        : sameSha
+          ? 'Mã không thay đổi so với vòng soát trước'
+          : 'Trưởng nhóm lặp lại cùng lỗi như vòng soát trước';
     setTask(taskId, {
       status: 'blocked',
       phase: null,
       verdict: entry,
       reviews,
-      needs: { type: 'rejected', text: `Trưởng nhóm vẫn chưa duyệt sau ${max} lần trả lại: ${what}` },
+      lastCheckSha: curSha,
+      needs: { type: 'rejected', text: `${whyStop}: ${what}` },
     });
-    feed(mission.id, 'check-fix', `Trưởng nhóm chưa duyệt «${task.title}» sau ${max} lần trả lại, chờ bạn quyết định`, { taskId, runId });
+    feed(mission.id, 'check-fix', `Trưởng nhóm chưa duyệt «${task.title}» (${whyStop}), chờ bạn quyết định`, { taskId, runId });
     notify('blocked', 'Trưởng nhóm chưa duyệt một việc', `${task.title}: ${clip(what, 140)}`, { missionId: mission.id, taskId });
     return;
   }
-  store.update('tasks', taskId, { verdict: entry, reviews });
+  store.update('tasks', taskId, { verdict: entry, reviews, lastCheckSha: curSha });
   sendBackVerdict(taskId, { summary: verdict.summary, fix: what }, { from: 'task', round: sentBack + 1, max });
 }
 
@@ -1976,8 +2333,9 @@ function sendBackVerdict(taskId, verdict, { from, round, max }) {
   });
 }
 
-function wantsFinal(mission, tasks) {
-  if (!checksMission(mission)) return false;
+function wantsFinal(mission, tasks, workspace = null) {
+  const ws = workspace || store.get('workspaces', mission.workspaceId);
+  if (!effectiveMissionReview(mission, tasks, ws)) return false;
   const done = tasks.filter((t) => t.status === 'done');
   // A mission that changed nothing leaves reports to read, not a result to check against the goal.
   if (!done.some(isWriter)) return false;
@@ -2021,6 +2379,14 @@ async function finalReview(missionId, { avoid = null, stalls = store.get('missio
   const mission = store.get('missions', missionId);
   const workspace = mission && store.get('workspaces', mission.workspaceId);
   if (!mission || !workspace) return 'gone';
+  const cap = missionCapFor(mission);
+  if (cap > 0) {
+    const used = missionTokensFor(missionId);
+    if (used >= cap) {
+      pauseForBudget(mission, cap, used);
+      return 'waiting';
+    }
+  }
   const settings = getSettings();
   const max = settings.run.reviewRounds;
   const go = mission.redone || 0;
@@ -2044,7 +2410,17 @@ async function finalReview(missionId, { avoid = null, stalls = store.get('missio
     tick();
     return 'waiting';
   };
-  const route = checkRoute(mission, workspace, prior, cwd, avoid);
+  const before = mission.status;
+  const route = await settled(() => checkRoute(mission, workspace, prior, cwd, avoid));
+  if (overtaken(missionId, go)) return 'gone';
+  // Paused or closed by the user while Claude moved to another account.
+  if (store.get('missions', missionId)?.status !== before) return 'waiting';
+  if (missionSig(tasksOf(missionId)) !== sig) {
+    // Given more work meanwhile: that comes first, and is checked with the rest.
+    setMission(missionId, { status: 'running' });
+    tick();
+    return 'waiting';
+  }
   if (opensLater(route)) return hold(waitOn(route), route.wait.reason, stalls);
   if (route.wait) return skip(`Trưởng nhóm chưa soát được cả nhiệm vụ (${route.wait.reason})`);
 
@@ -2133,9 +2509,21 @@ async function finalReview(missionId, { avoid = null, stalls = store.get('missio
     return 'pass';
   }
   const sentBack = fresh.finalRounds || 0;
-  if (sentBack >= max || !fixes.length) {
+  const sameSha = Boolean(sha && fresh.finalSha && sha === fresh.finalSha);
+  const prevText = fresh.verdict?.verdict === 'fix' ? `${fresh.verdict.summary || ''}\n${(fresh.verdict.fixes || []).map((f) => f.text).join('\n')}` : '';
+  const curText = `${verdict.summary || ''}\n${fixes.map((f) => f.text).join('\n')}`;
+  const repeated = sentBack >= 2 && isRepeatedFailure(prevText, curText, { sameSha });
+  if (sentBack >= max || !fixes.length || repeated) {
+    const whyStop =
+      sentBack >= max
+        ? `sau ${max} lần trả lại`
+        : repeated
+          ? sameSha
+            ? 'mã không đổi so với vòng soát trước'
+            : 'lặp lại cùng lỗi như vòng soát trước'
+          : '';
     setMission(missionId, { verdict: entry, finalSig: sig, finalSha: sha });
-    feed(missionId, 'check-fix', `Trưởng nhóm chưa duyệt cả nhiệm vụ${sentBack >= max ? ` sau ${max} lần trả lại` : ''}: ${clip(verdict.summary, 240)}`, { runId: run.id });
+    feed(missionId, 'check-fix', `Trưởng nhóm chưa duyệt cả nhiệm vụ${whyStop ? ` ${whyStop}` : ''}: ${clip(verdict.summary, 240)}`, { runId: run.id });
     notify('attention', 'Trưởng nhóm chưa duyệt kết quả', `${fresh.title}: ${clip(verdict.summary, 140)}`, { missionId });
     return 'unresolved';
   }
@@ -2165,6 +2553,12 @@ export function setMissionOptions(missionId, patch = {}) {
     const thread = needThread(patch.threadId);
     if (thread.workspaceId !== mission.workspaceId) fail(400, 'Luồng việc này thuộc dự án khác.');
     next.threadId = thread.id;
+  }
+  if (patch.maxTokens !== undefined) {
+    next.maxTokens = parseMaxTokens(patch.maxTokens);
+  }
+  if (typeof patch.contracts === 'string') {
+    next.contracts = clip(patch.contracts.trim(), 4000);
   }
   const saved = store.update('missions', mission.id, next);
   // Work that waits for its leader may go on with another one, or without the check.
@@ -2323,11 +2717,13 @@ export async function followUp(missionId, text, { target = 'auto', attachments: 
   if (target === 'note') {
     // Knowledge only: tasks that start later and later requests are told it, and no run is spent.
     addContext(missionId, message);
+    const workspace = store.get('workspaces', mission.workspaceId);
     const thread = mission.threadId ? store.get('threads', mission.threadId) : null;
     if (thread && !thread.memoryLock) {
       // The line's notes outlive the mission, and its attached files do not: only the words are kept there.
       const memory = [thread.memory, `- ${said}`].filter(Boolean).join('\n');
-      store.update('threads', thread.id, { memory: memory.length > 3000 ? memory.slice(memory.length - 3000) : memory, memoryBy: 'user', memoryAt: now() });
+      const sha = workspace ? (await git.head(workspace.path))?.sha || workspace.repo?.sha || null : null;
+      store.update('threads', thread.id, { memory: memory.length > 3000 ? memory.slice(memory.length - 3000) : memory, memoryBy: 'user', memoryAt: now(), memorySha: sha });
     }
     setRequest(missionId, request.id, { status: 'applied', summary: 'Đã ghi vào ngữ cảnh chung và ghi nhớ của luồng. Việc bắt đầu sau và yêu cầu sau sẽ được biết.' });
     bump(missionId);
@@ -2380,7 +2776,9 @@ async function triage(missionId, requestId, { avoid = null } = {}) {
   };
   const go = mission.redone || 0;
   const late = 'Nhiệm vụ đã được làm lại trước khi tin nhắn này được xử lý';
-  const route = leaderRoute(mission, workspace, avoid);
+  const route = await settled(() => leaderRoute(mission, workspace, avoid));
+  if (gone(missionId)) return;
+  if (overtaken(missionId, go)) return failed(late);
   if (route.wait) {
     failed(`Trưởng nhóm chưa nhận được (${route.wait.reason}). Hãy chọn thẳng việc cần nhắn, hoặc thử lại sau`);
     return;
@@ -2393,6 +2791,8 @@ async function triage(missionId, requestId, { avoid = null } = {}) {
   }
   if (overtaken(missionId, go)) return failed(late);
   const cwd = cwdFor(null, mission, workspace);
+  const ctxNotes = await contextNotesFor(store.get('threads', mission.threadId), workspace, missionId);
+  if (overtaken(missionId, go)) return failed(late);
   const run = store.insert('runs', {
     id: uid('r'),
     kind: 'followup',
@@ -2422,7 +2822,8 @@ async function triage(missionId, requestId, { avoid = null } = {}) {
         mission,
         tasks: tasksOf(missionId),
         text: request.text,
-        notes: store.get('threads', mission.threadId)?.memory || '',
+        notes: ctxNotes.threadMemory,
+        projectMemory: ctxNotes.projectMemory,
         tools: getSettings().run.toolset === 'auto' && !mission.toolset ? inventoryText(toolInventory(workspace.path)) : '',
       }),
       schema: FOLLOWUP_SCHEMA,
@@ -2468,12 +2869,15 @@ async function triage(missionId, requestId, { avoid = null } = {}) {
       const extra = loose.slice(0, 4).map((fix) => ({ key: slugify(fix, 30), title: clip(fix.split(/\r?\n/)[0], 70), brief: fix, role: 'build', tier: 'medium', dependsOn: [] }));
       const context = clip(String(answer.context || '').trim(), 800);
       const notes = clip(String(answer.notes || '').trim(), 3000);
-      if (!told.size && !drops.length && !planned.length && !extra.length && !context && !notes) {
+      const projectNotes = clip(String(answer.projectNotes || '').trim(), 3000);
+      const contracts = clip(String(answer.contracts || '').trim(), 4000);
+      if (!told.size && !drops.length && !planned.length && !extra.length && !context && !notes && !projectNotes && !contracts) {
         return failed(`Trưởng nhóm không thấy việc cần làm${answer.summary ? `: ${clip(String(answer.summary), 200)}` : ''}`);
       }
 
       if (context) addContext(missionId, context);
-      if (notes) keepNotes(fresh, { notes });
+      if (contracts) store.update('missions', missionId, { contracts });
+      if (notes || projectNotes) await keepNotes(fresh, { notes, projectNotes });
       const count = { steered: 0, amended: 0, queued: 0, reopened: 0 };
       for (const [taskId, fixes] of told) {
         const how = await tellTask(taskId, fixes.length > 1 ? fixes.map((f) => `- ${f}`).join('\n') : fixes[0]);
@@ -2486,7 +2890,7 @@ async function triage(missionId, requestId, { avoid = null } = {}) {
         try {
           added = applyPlan(fresh, { tasks: [...planned, ...extra] }, { append: true, decided: true, asked: requestId });
         } catch (error) {
-          if (!told.size && !dropped && !context && !notes) return failed(error.message);
+          if (!told.size && !dropped && !context && !notes && !projectNotes && !contracts) return failed(error.message);
         }
       }
       const parts = [];
@@ -2497,7 +2901,9 @@ async function triage(missionId, requestId, { avoid = null } = {}) {
       if (dropped) parts.push(`bỏ ${dropped} việc`);
       if (added.length) parts.push(`thêm ${added.length} việc mới`);
       if (context) parts.push('báo cho cả đội');
+      if (contracts) parts.push('cập nhật hợp đồng giao tiếp');
       if (notes) parts.push('cập nhật ghi nhớ của luồng');
+      if (projectNotes) parts.push('cập nhật ghi nhớ dự án');
       const did = parts.join(', ') || 'ghi nhận';
       setRequest(missionId, requestId, { status: 'applied', summary: clip(String(answer.summary || '').trim(), 600) || `Leader ${did}`, did });
       feed(missionId, 'plan', `Leader ${did}${answer.summary ? `: ${clip(String(answer.summary), 200)}` : ''}`, { runId: run.id });
@@ -2595,9 +3001,10 @@ export async function mergeMission(missionId) {
     if (baseTip && baseTip !== wt.baseSha && (await git.aheadCount(wt.path, 'HEAD', baseTip)) > 0) {
       const synced = await git.mergeInto(wt.path, baseTip, `wb: cập nhật từ ${wt.baseBranch}`);
       if (!synced.ok) {
+        setMission(missionId, { mergeConflict: { files: synced.conflicts, targetBranch: wt.baseBranch || null, direct: false, at: now() } });
         fail(
           409,
-          `Nhánh ${wt.baseBranch} đã có thay đổi mới đụng với nhiệm vụ này${synced.conflicts.length ? ` ở: ${synced.conflicts.slice(0, 6).join(', ')}` : ''}. Chưa gộp gì cả, repo của bạn giữ nguyên. Hãy bấm "Giữ nhánh" để tự gộp ${wt.branch}, hoặc thêm một việc để agent xử lý.`,
+          `Nhánh ${wt.baseBranch} đã có thay đổi mới đụng với nhiệm vụ này${synced.conflicts.length ? ` ở: ${synced.conflicts.slice(0, 6).join(', ')}` : ''}. Chưa gộp gì cả, repo của bạn giữ nguyên. Hãy bấm "Giao agent gộp xung đột", hoặc "Giữ nhánh" để tự gộp ${wt.branch}.`,
         );
       }
       feed(missionId, 'note', `Đã đưa thay đổi mới của ${wt.baseBranch} vào nhánh tích hợp trước khi gộp`);
@@ -2626,12 +3033,157 @@ export async function mergeMission(missionId) {
       status: 'done',
       mergedAt: now(),
       endedAt: mission.endedAt || now(),
+      mergeConflict: null,
       worktree: { ...wt, headSha, preMergeSha: before, removed: true, merged: true },
     });
     feed(missionId, 'merge', `Đã gộp vào ${wt.baseBranch}. Trước khi gộp, ${wt.baseBranch} ở ${String(before).slice(0, 8)}`);
     leaveOut(missionId);
     if (kept.length) feed(missionId, 'note', `Còn ${kept.length} nhánh việc chưa được gộp, vẫn giữ lại: ${kept.join(', ')}`);
     await refreshWorkspace(workspace.id);
+    return store.get('missions', missionId);
+  });
+}
+
+/** B2: Have an agent resolve final merge conflicts inside the mission's own worktree (never touching the user's folder). */
+export async function resolveMissionConflict(missionId) {
+  await recorded(missionId);
+  return enqueue(missionId, async () => {
+    notRedoing(missionId);
+    const mission = needMission(missionId);
+    const workspace = needWorkspace(mission.workspaceId);
+    const wt = mission.worktree;
+    if (!wt || wt.removed) fail(409, 'Nhiệm vụ này không còn thư mục làm việc riêng để gộp xung đột.');
+    if (wt.parked) fail(409, 'Kết quả đã nằm trong thư mục dự án rồi.');
+    if (liveRunsOf(missionId).length) fail(409, 'Còn lượt đang chạy. Hãy đợi hoặc dừng trước.');
+
+    let targetSha;
+    let targetLabel;
+    if (wt.direct) {
+      const current = await git.snapshot(repoOf(mission, workspace), wt.baseSha, { tree: treeOf(mission, workspace) });
+      if (!current) fail(409, 'Không đọc được trạng thái hiện tại của thư mục dự án (git đang bận hoặc đang gộp dở). Thử lại sau.');
+      targetSha = current.sha;
+      targetLabel = 'thư mục dự án';
+    } else if (wt.line) {
+      targetSha = await git.tip(workspace.path, `refs/heads/${wt.baseBranch}`);
+      if (!targetSha) fail(409, `Nhánh của luồng (${wt.baseBranch}) không còn.`);
+      targetLabel = wt.baseBranch;
+    } else {
+      targetSha = await git.tip(workspace.path, wt.baseBranch);
+      if (!targetSha) fail(409, `Không tìm thấy nhánh gốc ${wt.baseBranch}.`);
+      targetLabel = wt.baseBranch;
+    }
+
+    if ((await git.aheadCount(wt.path, 'HEAD', targetSha)) === 0) {
+      setMission(missionId, { mergeConflict: null, status: 'review', note: null, worktree: { ...wt, baseSha: targetSha } });
+      return store.get('missions', missionId);
+    }
+
+    const snapshot = { base: await git.mergeBase(wt.path, 'HEAD', targetSha), ours: await git.tip(wt.path), theirs: targetSha };
+    const open = await git.mergeOpen(wt.path, targetSha);
+    if (open.clean) {
+      const concluded = await git.concludeMerge(wt.path, `wb: cập nhật từ ${targetLabel}`);
+      if (!concluded.ok) {
+        await git.abortMerge(wt.path);
+        fail(409, `Không hoàn tất được gộp: ${clip(concluded.error, 200)}`);
+      }
+      setMission(missionId, { mergeConflict: null, status: 'review', note: null, worktree: { ...wt, baseSha: targetSha } });
+      feed(missionId, 'conflict', `Đã cập nhật sạch từ ${targetLabel} mà không còn xung đột. Chờ bạn xem và gộp`);
+      return store.get('missions', missionId);
+    }
+    if (!open.conflicts.length) {
+      await git.abortMerge(wt.path);
+      fail(409, `Git không mở được gộp xung đột: ${clip(open.error, 200)}`);
+    }
+
+    const route = await settled(() => leaderRoute(mission, workspace));
+    if (gone(missionId)) {
+      await git.abortMerge(wt.path);
+      return null;
+    }
+    if (route.wait) {
+      await git.abortMerge(wt.path);
+      fail(409, `Chưa có agent để gộp xung đột: ${route.wait.reason}.`);
+    }
+
+    const run = store.insert('runs', {
+      id: uid('r'),
+      kind: 'resolve',
+      taskId: null,
+      missionId,
+      workspaceId: workspace.id,
+      provider: route.provider,
+      model: route.model,
+      effort: route.effort || null,
+      status: 'starting',
+      startedAt: now(),
+      cwd: wt.path,
+      writes: true,
+      reasons: route.reasons,
+      resolving: true,
+    });
+    setMission(missionId, { status: 'running', note: null, finalMergeCheck: null });
+    feed(missionId, 'conflict', `Giao ${whoIs(route)} gộp xung đột cuối với ${targetLabel} (${open.conflicts.slice(0, 6).join(', ')})`, { runId: run.id });
+
+    launch(
+      run,
+      {
+        provider: route.provider,
+        model: route.model,
+        effort: route.effort,
+        cwd: wt.path,
+        prompt: conflictPrompt({ files: open.conflicts, branch: targetLabel }),
+        system: WORKER_SYSTEM,
+        account: route.account,
+        readOnly: false,
+        decide: (item) => decideTool({ taskId: null, workspaceId: workspace.id, cwd: wt.path, readOnly: false }, item),
+      },
+      async (out, proc) => {
+        const fresh = store.get('missions', missionId);
+        if (!fresh || fresh.worktree?.removed) return;
+        const giveUp = async (text) => {
+          await git.abortMerge(wt.path);
+          setMission(missionId, {
+            status: 'review',
+            note: text,
+            mergeConflict: { files: open.conflicts, targetBranch: wt.baseBranch || null, direct: Boolean(wt.direct), at: now() },
+          });
+          feed(missionId, 'conflict', text, { runId: run.id });
+          notify('blocked', 'Chưa gộp được xung đột cuối', `${fresh.title}: ${clip(text, 140)}`, { missionId });
+        };
+        const status = parseStatus(proc.stats.resultText);
+        if (out.status !== 'done' || status.state === 'blocked' || status.state === 'needs_input') {
+          return giveUp(`Agent chưa gộp được xung đột cuối${status.detail ? `: ${status.detail}` : out.error ? `: ${clip(out.error, 200)}` : ''}. Thư mục dự án của bạn vẫn giữ nguyên.`);
+        }
+        const left = git.markersIn(wt.path, open.conflicts);
+        if (left.length) {
+          return giveUp(`Agent chưa gỡ hết dấu xung đột ở: ${left.join(', ')}. Đã huỷ lần gộp này, thư mục dự án giữ nguyên.`);
+        }
+        const check = await git.lossCheck(wt.path, { ...snapshot, files: open.conflicts });
+        const concluded = await git.concludeMerge(wt.path, `wb: gộp xung đột từ ${targetLabel}`);
+        if (!concluded.ok) return giveUp(`Không ghi được kết quả gộp cuối: ${clip(concluded.error, 200)}`);
+        const suspect = check.filter((f) => f.suspicious);
+        const suspectNote = suspect.length
+          ? `Gộp xung đột xong nhưng có dấu hiệu thiếu code ở ${suspect.map((f) => f.file).join(', ')}. Hãy xem kỹ tab Thay đổi trước khi gộp.`
+          : null;
+        setMission(missionId, {
+          status: 'review',
+          note: suspectNote,
+          mergeConflict: null,
+          finalMergeCheck: check,
+          worktree: { ...fresh.worktree, baseSha: targetSha },
+        });
+        const kept = check.reduce((n, f) => n + (f.ours?.added || 0) + (f.theirs?.added || 0), 0);
+        feed(
+          missionId,
+          'conflict',
+          suspect.length
+            ? `Đã gộp xung đột cuối với ${targetLabel} nhưng có dấu hiệu thiếu code, chờ bạn xem kỹ trước khi gộp`
+            : `Đã gộp xung đột cuối với ${targetLabel}, giữ đủ thay đổi hai bên (kiểm ${kept} dòng ở ${check.length} tệp). Chờ bạn duyệt cuối rồi bấm Gộp`,
+          { runId: run.id },
+        );
+        notify('review', 'Đã gộp xong xung đột cuối, chờ bạn duyệt', fresh.title, { missionId });
+      },
+    );
     return store.get('missions', missionId);
   });
 }
@@ -2677,8 +3229,9 @@ export async function discardMission(missionId) {
     notRedoing(missionId);
     // Also when it was reopened since: what it had handed over by then is still in the project folder.
     // (Work that was committed before it was reopened stays: only the later round is given up.)
-    const kept = !parked(mission) && committedFiles(mission.worktree?.delivered).length > 0;
-    const undone = mission.worktree?.removed || (kept && mission.worktree.delivered.commit) ? [] : await undoDelivery(mission, workspace);
+    const before = !parked(mission) && committedFiles(mission.worktree?.delivered).length > 0;
+    const { files: undone, stays } = mission.worktree?.removed || (before && mission.worktree.delivered.commit) ? { files: [], stays: [] } : await undoDelivery(mission, workspace);
+    const kept = before || stays.length > 0;
     if (mission.worktree && !mission.worktree.removed) {
       await removeTaskWork(mission, workspace, { dropUnmerged: true });
       const removed = await git.removeWorktree(repoOf(mission, workspace), mission.worktree.path, mission.worktree.branch, mission.worktree.links);
@@ -2813,12 +3366,10 @@ export async function redoMission(missionId, { scope, goal, note, assign, leader
 async function takeBack(missionId) {
   const mission = needMission(missionId);
   const d = mission.worktree?.delivered;
-  const files = d?.commit ? [] : await undoDelivery(mission, needWorkspace(mission.workspaceId));
-  if (files.length) {
-    store.update('missions', missionId, { worktree: { ...mission.worktree, delivered: { ...d, undone: true } } }, { quiet: true });
-    feed(missionId, 'note', `Đã gỡ kết quả lần trước (${files.length} tệp) khỏi thư mục dự án`);
-  }
-  const kept = committedFiles(d);
+  const { files, stays } = d?.commit ? { files: [], stays: [] } : await undoDelivery(mission, needWorkspace(mission.workspaceId));
+  const kept = [...new Set([...committedFiles(d), ...stays])];
+  if (files.length || stays.length) store.update('missions', missionId, { worktree: { ...mission.worktree, delivered: { ...d, undone: true, committed: kept } } }, { quiet: true });
+  if (files.length) feed(missionId, 'note', `Đã gỡ kết quả lần trước (${files.length} tệp) khỏi thư mục dự án`);
   if (kept.length) feed(missionId, 'note', `${kept.length} tệp của lần trước đã được commit nên vẫn còn trong dự án: lần này đội bắt đầu từ mã đó`);
 }
 
@@ -2845,7 +3396,7 @@ async function bringToRest(missionId, timeoutMs = 45_000) {
         store.update('runs', run.id, { status: 'failed', endedAt: now(), error: 'Tiến trình của lượt này không còn.', failKind: 'lost', pendingPermission: null });
       }
     }
-    const busy = liveRunsOf(missionId).length || starting.has(missionId) || waking.has(missionId) || handling.has(missionId) || tasksOf(missionId).some((t) => handling.has(t.id));
+    const busy = liveRunsOf(missionId).length || starting.has(missionId) || waking.has(missionId) || arranging.has(missionId) || handling.has(missionId) || tasksOf(missionId).some((t) => handling.has(t.id));
     if (!busy) return true;
     if (Date.now() > until) return false;
     await sleep(100);
@@ -2900,12 +3451,15 @@ async function putBack(missionId, { scope, request, told, assign, leader, autoSt
       overlaps: null,
       pr: null,
       teamNotes: [],
+      budgetPaused: false,
+      mergeConflict: null,
+      finalMergeCheck: null,
     });
   }
   if (scope === 'plan') {
     const files = [...(mission.attachments || []), ...attachments.claim(uploads, missionId)];
     const words = [request ?? mission.goal.split(attachments.ATTACH_MARK)[0].trim(), told].filter(Boolean).join('\n\n');
-    Object.assign(patch, { goal: `${words}${attachments.describe(files)}`, attachments: files, mode: 'plan', summary: '', context: '', requests: [] });
+    Object.assign(patch, { goal: `${words}${attachments.describe(files)}`, attachments: files, mode: 'plan', summary: '', context: '', contracts: '', requests: [] });
     if (leader === 'auto' || parseAssign(leader)) patch.leaderAssign = leader;
     if (typeof autoStart === 'boolean') patch.autoStart = autoStart;
     if (mission.origin === 'claude' && mission.mode === 'manual') {
@@ -2963,6 +3517,9 @@ function asNew(task, { stays, pinned, told }) {
     resolving: null,
     resolveTries: 0,
     mergeCheck: null,
+    scopeApproved: false,
+    quickChecks: null,
+    lastCheckSha: null,
     failovers: 0,
     escalations: 0,
     route: null,
@@ -3183,6 +3740,7 @@ export async function approveTask(taskId) {
   feed(task.missionId, 'approve', unread ? `Bạn nhận «${task.title}» mà không chờ trưởng nhóm soát` : `Bạn duyệt «${task.title}»`, { taskId });
   if (mission.status === 'attention') setMission(mission.id, { status: 'running' });
   const patch = { needs: null, phase: null, fix: null, pendingCheck: null, wait: null, waitOn: null };
+  if (task.needs?.type === 'scope') patch.scopeApproved = true;
   if (unread) patch.verdict = { verdict: 'unchecked', summary: 'Bạn nhận kết quả mà không chờ trưởng nhóm soát', round: (task.reviewRounds || 0) + 1, at: Date.now(), runId: null };
   if (isolated(mission) && isWriter(task) && task.work && !task.merged) {
     // Out of the queue while it is merged, so the scheduler does not start it again.
@@ -3245,6 +3803,7 @@ export async function continueSession(workspaceId, sessionId, { text, assign, to
       id: session.id,
       title: session.title,
       context: session.context || null,
+      ...(session.provider === 'claude' ? { account: claude.activeAccount().id } : {}),
     },
     // Coming back to the same Claude session lands in the same line of work.
     thread: session.title || undefined,
@@ -3448,13 +4007,16 @@ async function prepareWork(task, mission, workspace, { resolving = false } = {})
   const wt = mission.worktree;
   if (!task.work || task.work.removed || !fs.existsSync(task.work.path)) {
     const from = await git.tip(wt.path);
-    const name = `${slugify(task.key, 24)}-${task.id.slice(-4)}${nth(mission)}`;
-    const branch = `wbt/${mission.id.slice(-6)}/${name}`;
-    const target = `${wt.path}--${name}`;
-    const made = await git.createWorktreeAt(repoOf(mission, workspace), target, branch, from);
+    // The agent's session belongs to the folder it began in. A new folder goes by the task's id alone:
+    // what its name is longer, every file in it is too (see roomFor).
+    const { path: target, branch } = task.work || {
+      path: `${wt.path}--${task.id.slice(2)}${nth(mission)}`,
+      branch: `wbt/${mission.id.slice(-6)}/${slugify(task.key, 24)}-${task.id.slice(-6)}${nth(mission)}`,
+    };
+    const made = await git.createWorktreeAt(repoOf(mission, workspace), target, branch, from, sharedOf(workspace));
     if (!made.ok) throw new Error(`Không tạo được thư mục làm việc: ${clip(made.error, 200)}`);
     await git.carryClaudeDir(workspace.path, target);
-    const links = await git.linkShared(workspace.path, target, sharedOf(workspace), { gitDir: wt.repo || null });
+    const links = await git.linkShared(workspace.path, target, sharedOf(workspace), { gitDir: wt.repo || null, envMode: envModeOf(workspace) });
     store.update('tasks', task.id, { work: { path: target, branch, baseSha: from, tipSha: from, createdAt: now(), links }, merged: false }, { quiet: true });
     return;
   }
@@ -3504,6 +4066,22 @@ function integrate(taskId, { quiet = false } = {}) {
     const mission = task && store.get('missions', task.missionId);
     const workspace = task && store.get('workspaces', task.workspaceId);
     if (!task || !mission || !workspace || !isolated(mission) || !task.work || task.work.removed) return;
+    const outside = isWriter(task) ? outsideScopeFiles(task, mission) : [];
+    if (outside.length) {
+      const thread = store.get('threads', mission.threadId);
+      setTask(taskId, {
+        status: 'review',
+        phase: null,
+        needs: {
+          type: 'scope',
+          files: outside,
+          text: `Việc này sửa ${outside.length} tệp ngoài thư mục của luồng (${(thread?.scope || []).join(', ')}): ${outside.slice(0, 6).join(', ')}. Chưa tự gộp: hãy xem thay đổi rồi bấm Duyệt nếu muốn gộp.`,
+        },
+      });
+      feed(mission.id, 'note', `«${task.title}» sửa tệp ngoài thư mục của luồng (${outside.slice(0, 6).join(', ')}): tạm dừng gộp, chờ bạn duyệt`, { taskId });
+      notify('review', 'Việc sửa tệp ngoài thư mục của luồng', `${task.title}: ${outside.slice(0, 4).join(', ')}`, { missionId: mission.id, taskId });
+      return;
+    }
     const wt = mission.worktree;
     if ((await git.aheadCount(wt.path, 'HEAD', task.work.branch)) === 0) {
       setTask(taskId, { status: 'done', merged: true, mergedAt: now(), needs: null });
@@ -3576,7 +4154,7 @@ async function startResolution(taskId) {
   const sameSession = reachable(last) && samePath(last.cwd, dir);
   const route = sameSession
     ? { provider: last.provider, model: last.model, effort: last.effort, reasons: ['Chính agent của việc này gộp hai bên, trong phiên nó đã viết code'], account: last.account }
-    : decideRoute({ ...routeArgs(workspace), tier: nextTier(task.tier) || 'heavy', assign: task.assign, availability: availabilityNow() });
+    : await settled(() => decideRoute({ ...routeArgs(workspace), tier: nextTier(task.tier) || 'heavy', assign: task.assign, availability: availabilityNow() }));
   if (gone(mission.id)) return;
   if (route.wait) {
     await git.abortMerge(dir);
@@ -3682,6 +4260,56 @@ function heldElsewhere(run, cwd) {
   return [...out].slice(0, 200);
 }
 
+/** B1: Stall detection threshold in ms (0 disables it). */
+function stallThresholdMs() {
+  const envMs = Number(process.env.WORKBOARD_STALL_MS);
+  if (Number.isFinite(envMs) && envMs > 0) return envMs;
+  const mins = Number(getSettings().run.stallMinutes || 0);
+  return mins > 0 ? mins * 60_000 : 0;
+}
+
+let stallTimer = null;
+let stallIntervalMs = 0;
+
+function sweepStalled() {
+  const threshold = stallThresholdMs();
+  if (!threshold || !live.size) return;
+  const nowMs = Date.now();
+  for (const [runId, entry] of live) {
+    const run = store.get('runs', runId);
+    if (!run || !ACTIVE_RUN.includes(run.status)) continue;
+    if (run.pendingPermission) continue;
+    if (entry.stalledNotified) continue;
+    const idle = nowMs - (entry.lastActivityAt || entry.startedAt || nowMs);
+    if (idle >= threshold) {
+      entry.stalledNotified = true;
+      store.update('runs', runId, { stalledAt: now() });
+      const task = run.taskId ? store.get('tasks', run.taskId) : null;
+      const label = task ? `«${task.title}»` : run.kind;
+      feed(run.missionId, 'note', `Agent đang chạy ${label} im lặng lâu bất thường (${fmtDuration(idle)} không có tiến triển)`, { taskId: run.taskId, runId });
+      notify('stall', 'Agent im lặng lâu bất thường', `${task ? task.title : run.kind}: ${fmtDuration(idle)} chưa có tín hiệu`, { missionId: run.missionId, taskId: run.taskId, runId });
+    }
+  }
+}
+
+function ensureStallTimer() {
+  const threshold = stallThresholdMs();
+  if (!threshold || !live.size) {
+    if (stallTimer) {
+      clearInterval(stallTimer);
+      stallTimer = null;
+      stallIntervalMs = 0;
+    }
+    return;
+  }
+  const interval = Math.max(50, Math.min(15_000, Math.floor(threshold / 2)));
+  if (stallTimer && stallIntervalMs === interval) return;
+  clearInterval(stallTimer);
+  stallIntervalMs = interval;
+  stallTimer = setInterval(sweepStalled, interval);
+  stallTimer.unref?.();
+}
+
 function launch(run, spec, onExit) {
   const settings = getSettings();
   const owner = store.get('missions', run.missionId);
@@ -3697,7 +4325,11 @@ function launch(run, spec, onExit) {
   // dependency folders are links into the user's checkout.
   // mcp__workboard: with the full profile an agent would see Workboard's own tools, and must not hand work to another team.
   const deny = [...PUBLISH_RULES, 'mcp__workboard', ...depsDenyRules(spec.cwd, store.get('workspaces', run.workspaceId))];
-  const base = { toolset, maxTokens: settings.run.maxTokensPerRun || 0, addDirs, deny, ...spec };
+  const perRun = settings.run.maxTokensPerRun || 0;
+  const cap = missionCapFor(owner);
+  const remaining = cap > 0 ? Math.max(1, cap - missionTokensFor(run.missionId)) : 0;
+  const effectiveMax = perRun > 0 && remaining > 0 ? Math.min(perRun, remaining) : perRun || remaining || 0;
+  const base = { toolset, maxTokens: effectiveMax, addDirs, deny, ...spec };
   let proc;
   if (spec.provider === 'google') {
     // agy asks nobody: what the run may do is settled now, from the policy decideTool applies call by call.
@@ -3714,6 +4346,14 @@ function launch(run, spec, onExit) {
       allow: (workspace?.settings?.allow || []).filter((r) => r.tool === 'Bash' || r.tool === 'PowerShell').map((r) => r.prefix).filter(Boolean),
       protect: heldElsewhere(run, spec.cwd),
     });
+  } else if (spec.provider === 'claude') {
+    // The run is Claude Code itself, signed in as this account (CLAUDE_CONFIG_DIR).
+    const account = claude.runAs(spec.account);
+    spec.account = account.id;
+    base.account = account.id;
+    base.env = claude.envFor(account);
+    store.update('runs', run.id, { account: account.id }, { quiet: true });
+    proc = new RunProcess(base);
   } else if (spec.provider === 'chatgpt') {
     // The run is Codex itself, signed in as this ChatGPT account (CODEX_HOME when added).
     const account = chatgpt.runAs(spec.account);
@@ -3735,8 +4375,19 @@ function launch(run, spec, onExit) {
   };
   entry.stream.on('error', () => {});
   entry.startedAt = Date.now();
+  entry.lastActivityAt = entry.startedAt;
+  entry.stalledNotified = false;
   entry.warmKey = spec.system === WORKER_SYSTEM ? warmKey(spec, toolset) : null;
   live.set(run.id, entry);
+  ensureStallTimer();
+
+  const touch = () => {
+    entry.lastActivityAt = Date.now();
+    if (entry.stalledNotified) {
+      entry.stalledNotified = false;
+      store.update('runs', run.id, { stalledAt: null }, { quiet: true });
+    }
+  };
 
   const sync = debounce(() => {
     const st = proc.stats;
@@ -3759,6 +4410,7 @@ function launch(run, spec, onExit) {
   }, 350);
 
   proc.on('event', (event) => {
+    touch();
     if (entry.warmKey && !entry.warmed && ['say', 'think', 'tool'].includes(event.k)) {
       entry.warmed = true;
       warmAt.set(entry.warmKey, Date.now());
@@ -3770,12 +4422,17 @@ function launch(run, spec, onExit) {
     entry.stream.write(`${JSON.stringify(event)}\n`);
     bus.emit('run-event', { runId: run.id, event });
   });
-  proc.on('update', sync);
+  proc.on('update', () => {
+    touch();
+    sync();
+  });
+  proc.on('raw', touch);
   proc.on('ratelimit', (info) => {
-    if (spec.provider === 'claude') providers.recordRateLimit(info);
+    if (spec.provider === 'claude') providers.recordRateLimit(info, spec.account);
     if (spec.provider === 'chatgpt') providers.recordChatGPTRateLimit(info, spec.account);
   });
   proc.on('permission', (item) => {
+    touch();
     store.update('runs', run.id, {
       pendingPermission: { requestId: item.requestId, tool: item.tool, label: item.label, detail: item.detail, reason: item.reason, at: item.at },
     });
@@ -3786,6 +4443,7 @@ function launch(run, spec, onExit) {
     sync.flush();
     entry.stream.end();
     live.delete(run.id);
+    ensureStallTimer();
     finalizeRun(run.id, proc, out, spec, entry.seq);
     try {
       await hold(run.taskId || run.missionId, (async () => onExit(out, proc))());
@@ -3824,6 +4482,7 @@ function finalizeRun(runId, proc, out, spec, eventCount) {
     denials: st.denials,
     activity: '',
     pendingPermission: null,
+    stalledAt: null,
     error: out.error,
     failKind: out.failKind,
     // Its end stays too: the STATUS line is there, and the report may have to be read again (see settleStuck).
@@ -3987,6 +4646,7 @@ export function answerPermission(runId, requestId, { allow, remember = false } =
       }
     }
   }
+  entry.lastActivityAt = Date.now();
   entry.proc.answer(requestId, allow === true);
   const next = [...entry.proc.pending.values()][0];
   store.update('runs', runId, {
@@ -4063,6 +4723,9 @@ function noteStand(mission, tasks) {
 
 let recheck = null;
 
+/** Work in the queue that another account of the provider can take: move it there, and look again. */
+const moveAccount = (route) => moveAccountWay(route).then(tick);
+
 function schedule() {
   const settings = getSettings();
   const max = settings.run.maxConcurrent;
@@ -4076,9 +4739,20 @@ function schedule() {
   for (const mission of missions) {
     const workspace = store.get('workspaces', mission.workspaceId);
     if (!workspace) continue;
+    const cap = missionCapFor(mission);
+    if (cap > 0) {
+      const used = missionTokensFor(mission.id);
+      if (used >= cap) {
+        pauseForBudget(mission, cap, used);
+        continue;
+      }
+    }
     const tasks = tasksOf(mission.id);
     const byId = new Map(tasks.map((t) => [t.id, t]));
-    for (const task of tasks) {
+    const prioritized = prioritizeTasks(
+      tasks.map((t) => ({ ...t, dependsOn: (t.deps || []).map((id) => byId.get(id)?.key || id) })),
+    ).map((t) => byId.get(t.id));
+    for (const task of prioritized) {
       if (task.status !== 'todo') continue;
       if (!depsSettled(task, byId)) {
         setWait(task, null);
@@ -4091,7 +4765,13 @@ function schedule() {
       }
       if (task.pendingCheck) {
         // The work is done and recorded; only the leader's look at it is owed, unless the user has switched that off.
-        const check = checksTasks(mission) ? checkRoute(mission, workspace, task.checkRunId ? store.get('runs', task.checkRunId) : null, cwdFor(task, mission, workspace)) : null;
+        const needsCheck = effectiveTaskReview(mission, task, workspace).check;
+        const check = needsCheck ? checkRoute(mission, workspace, task.checkRunId ? store.get('runs', task.checkRunId) : null, cwdFor(task, mission, workspace)) : null;
+        if (check?.wait?.spare) {
+          setWait(task, changing(check.provider), task.waitOn || null);
+          moveAccount(check);
+          continue;
+        }
         if (check && opensLater(check)) {
           setWait(task, `Chờ trưởng nhóm soát: ${check.wait.reason}`, waitOn(check));
           if (check.wait.until && (!soonest || check.wait.until < soonest)) soonest = check.wait.until;
@@ -4119,6 +4799,12 @@ function schedule() {
         // Work a limit cut off goes on in its own session when that can still be reached.
         back = carryOn(task, route);
         route = back || route;
+      }
+      if (route.wait?.spare) {
+        // What it waited for until now still holds, should the other account turn out not to work.
+        setWait(task, changing(route.provider), task.waitOn || null);
+        moveAccount(route);
+        continue;
       }
       if (route.wait) {
         setWait(task, `Chờ: ${route.wait.reason}`, waitOn(route));
@@ -4149,6 +4835,7 @@ function schedule() {
     if (!workspace) continue;
     const route = leaderRoute(mission, workspace);
     if (!route.wait) planMission(mission.id, { stalls: mission.planWait.stalls || 0 }).catch((error) => planFailed(mission.id, error.message));
+    else if (route.wait.spare) moveAccount(route);
     else if (route.wait.until && (!soonest || route.wait.until < soonest)) soonest = route.wait.until;
   }
 
@@ -4235,6 +4922,7 @@ async function beginTaskRun(task, mission, workspace, route, opts) {
   // A task that carries on a session Claude Code already has starts from a fork of
   // it: the original is left as it was, and may even be open somewhere else.
   const seed = !opts.resume && task.sessionSeed && route.provider !== 'google' ? task.sessionSeed : null;
+  if (seed?.account && route.provider === 'claude') route.account = seed.account;
   const resume = opts.resume || seed?.id;
   const run = store.insert('runs', {
     id: uid('r'),
@@ -4441,9 +5129,10 @@ async function onTaskExit(taskId, runId, out, proc, { quiet = false } = {}) {
       patch.failovers = 0;
       patch.avoid = null;
       patch.note = `${LABEL[run.provider]} ${out.failKind === 'auth' ? 'mất đăng nhập' : 'hết hạn mức'} khi việc đang làm dở`;
+      const maySwitch = run.provider === 'claude' ? claude.switching() : false;
       const next = stays
         ? `chạy tiếp ngay trên tài khoản ${LABEL[run.provider]} khác`
-        : `chạy tiếp khi ${LABEL[run.provider]} nhận việc lại${ACCOUNT_PROVIDERS.includes(run.provider) ? ` hoặc khi bạn chọn tài khoản ${LABEL[run.provider]} khác` : ''}`;
+        : `chạy tiếp khi ${LABEL[run.provider]} nhận việc lại${ACCOUNT_PROVIDERS.includes(run.provider) && !maySwitch ? ` hoặc khi bạn chọn tài khoản ${LABEL[run.provider]} khác` : ''}`;
       feed(mission.id, 'task-wait', `«${task.title}» dừng giữa chừng: ${clip(out.error || patch.note, 200).replace(/\.$/, '')}. Phần đã làm được giữ, việc ${next}`, { taskId, runId });
     } else if (retryable && !providerFault && settings.routing.escalate && !pinned && (task.escalations || 0) < 1 && nextTier(task.tier)) {
       patch.status = 'todo';
@@ -4510,7 +5199,13 @@ export function initDispatcher() {
   attachments.sweepInbox();
   // An account signed in, tried, read again or put in use: work that waits for Google may go on.
   bus.on('google-changed', tick);
-  // Claude signed in again, or measured with room left: work that waits for Claude may go on.
+  // Claude work moved to another account by itself: what is under way says so.
+  bus.on('claude-switched', ({ text }) => {
+    const underWay = (m) => ['planning', 'running', 'checking', 'wrapping'].includes(m.status) || (m.status === 'draft' && m.planWait);
+    for (const mission of store.list('missions').filter(underWay)) feed(mission.id, 'reroute', text);
+    notify('account', 'Đã chuyển tài khoản Claude', text);
+  });
+  // A Claude account signed in, tried, read again or put in use: work that waits for Claude may go on.
   bus.on('claude-changed', tick);
   // A ChatGPT account signed in, tried, read again or put in use: work that waits for ChatGPT may go on.
   bus.on('chatgpt-changed', tick);
@@ -4519,8 +5214,12 @@ export function initDispatcher() {
 
 export function shutdown() {
   clearInterval(watch);
+  clearInterval(stallTimer);
+  stallTimer = null;
+  stallIntervalMs = 0;
   for (const entry of live.values()) entry.proc.stop();
   google.stopGoogle();
+  claude.stopClaude();
   chatgpt.stopChatGPT();
 }
 

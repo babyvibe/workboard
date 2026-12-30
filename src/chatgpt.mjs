@@ -108,7 +108,7 @@ function linkDir(from, to) {
   }
   try {
     fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.symlinkSync(from, to, 'junction');
+    fs.symlinkSync(from, to, process.platform === 'win32' ? 'junction' : 'dir');
   } catch {}
 }
 function copyFile(from, to) {
@@ -145,9 +145,80 @@ export function prepareConfig(home = '', real = machineHome()) {
   if (JSON.stringify(before) !== JSON.stringify(copied)) writeJsonAtomic(listFile, copied);
 }
 
-export const runAs = (id) => {
+const LEAN_FILES = ['auth.json', 'fake-codex.json'];
+const LEAN_DIRS = ['sessions', 'rollouts'];
+
+/** Remove [mcp_servers], [mcp_servers.*], [plugins], [plugins.*] tables from a Codex config.toml. */
+export function stripLeanToml(text) {
+  const out = [];
+  let skip = false;
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const header = /^\s*\[{1,2}\s*([^\]]+?)\s*\]{1,2}\s*(?:#.*)?$/.exec(line);
+    if (header) {
+      const name = header[1].trim().replace(/^["']|["']$/g, '');
+      skip = /^(mcp_servers|plugins)(\.|$)/i.test(name);
+      if (!skip) out.push(line);
+      continue;
+    }
+    if (!skip) out.push(line);
+  }
+  const cleaned = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return cleaned ? `${cleaned}\n` : '';
+}
+
+/**
+ * Prepare a lean CODEX_HOME without MCP servers, plugins, skills, prompts or AGENTS.md.
+ * Keeps auth.json (and fake-codex.json for tests) synced, plus sessions/rollouts linked
+ * so thread/resume still sees prior conversations.
+ */
+export function prepareLeanConfig(leanHome, sourceHome = machineHome()) {
+  if (!leanHome) return;
+  fs.mkdirSync(leanHome, { recursive: true });
+  if (path.resolve(leanHome).toLowerCase() === path.resolve(sourceHome).toLowerCase()) return;
+  for (const entry of fs.readdirSync(leanHome, { withFileTypes: true })) {
+    const at = path.join(leanHome, entry.name);
+    if (entry.isSymbolicLink() && !fs.existsSync(at)) dropLink(at);
+  }
+  for (const name of LEAN_FILES) {
+    const from = path.join(sourceHome, name);
+    const to = path.join(leanHome, name);
+    if (!fs.existsSync(from)) fs.rmSync(to, { force: true });
+    else copyFile(from, to);
+  }
+  for (const name of LEAN_DIRS) linkDir(path.join(sourceHome, name), path.join(leanHome, name));
+  const srcToml = path.join(sourceHome, 'config.toml');
+  const dstToml = path.join(leanHome, 'config.toml');
+  if (fs.existsSync(srcToml)) {
+    const stripped = stripLeanToml(fs.readFileSync(srcToml, 'utf8'));
+    let same = false;
+    try {
+      same = fs.readFileSync(dstToml, 'utf8') === stripped;
+    } catch {}
+    if (!same) fs.writeFileSync(dstToml, stripped, 'utf8');
+  } else {
+    fs.rmSync(dstToml, { force: true });
+  }
+}
+
+export const leanHomeFor = (account) => {
+  const id = account?.id || MACHINE;
+  const kind = account?.kind || accountById(id)?.kind;
+  return kind === 'profile' ? path.join(DIR, id, 'lean') : path.join(paths.providers, 'codex-lean');
+};
+
+export const runAs = (id, { lean = false } = {}) => {
   const account = accountById(id || state.active);
-  if (!account || account.kind === 'machine') return { id: account?.id || MACHINE, kind: 'machine', home: machineHome(), env: {} };
+  if (!account || account.kind === 'machine') {
+    const home = machineHome();
+    if (!lean) return { id: account?.id || MACHINE, kind: 'machine', home, env: {} };
+    const leanHome = path.join(paths.providers, 'codex-lean');
+    try {
+      prepareLeanConfig(leanHome, home);
+    } catch (error) {
+      console.error(`[workboard] Could not prepare lean Codex folder for machine account: ${error.message}`);
+    }
+    return { id: account?.id || MACHINE, kind: 'machine', home, leanHome, env: { CODEX_HOME: leanHome } };
+  }
   if (Date.now() - (prepared.get(account.id) || 0) > 30_000) {
     prepared.set(account.id, Date.now());
     try {
@@ -156,10 +227,25 @@ export const runAs = (id) => {
       console.error(`[workboard] Could not bring the folder of ChatGPT account ${account.id} up to date: ${error.message}`);
     }
   }
-  return { id: account.id, kind: 'profile', home: account.home, env: { CODEX_HOME: account.home } };
+  if (!lean) return { id: account.id, kind: 'profile', home: account.home, env: { CODEX_HOME: account.home } };
+  const leanHome = path.join(DIR, account.id, 'lean');
+  try {
+    prepareLeanConfig(leanHome, account.home);
+  } catch (error) {
+    console.error(`[workboard] Could not prepare lean Codex folder for ChatGPT account ${account.id}: ${error.message}`);
+  }
+  return { id: account.id, kind: 'profile', home: account.home, leanHome, env: { CODEX_HOME: leanHome } };
 };
-export const envFor = (account) => {
+export const envFor = (account, { lean = false } = {}) => {
   const kind = account?.kind || accountById(account?.id)?.kind;
+  if (lean) {
+    const leanHome = account?.leanHome || leanHomeFor(account);
+    const sourceHome = kind === 'profile' ? account?.home || account?.codexHome || homeFor(accountById(account?.id)) : machineHome();
+    try {
+      prepareLeanConfig(leanHome, sourceHome);
+    } catch {}
+    return { CODEX_HOME: leanHome };
+  }
   return kind === 'profile' ? { CODEX_HOME: account?.home || account?.codexHome || homeFor(accountById(account?.id)) } : {};
 };
 

@@ -12,6 +12,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { standing } from '../src/running.mjs';
+import { clipCheckOutput } from '../src/quality.mjs';
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** The board's address, looked up again before every tool call: the user may have closed it, or changed its port. */
@@ -263,7 +264,7 @@ function checksView(checks) {
     commands: checks.results.map((r) => ({
       command: r.command,
       ok: r.ok,
-      ...(r.ok ? {} : { exit_code: r.code, timed_out: r.timedOut || undefined, output_tail: String(r.output || '').slice(-1800) }),
+      ...(r.ok ? {} : { exit_code: r.code, timed_out: r.timedOut || undefined, output_tail: clipCheckOutput(r.output || '', 1800) }),
     })),
   };
 }
@@ -475,12 +476,12 @@ const TOOLS = [
   {
     name: 'mission_action',
     description:
-      'Act on a mission. resume: start or continue it. pause: let running tasks finish, start no new ones. stop: stop all running tasks now. redo: stop everything and do the mission again (scope says from where), when the result went the wrong way and a correction through feedback is not enough. merge: merge the mission branch into the branch it started from. keep_branch: close the mission and keep its branch for a pull request. discard: delete the branch and every change. redo, merge, keep_branch and discard drop work or change the user\'s repository: do them only when the user asked for it.',
+      'Act on a mission. resume: start or continue it. pause: let running tasks finish, start no new ones. stop: stop all running tasks now. redo: stop everything and do the mission again (scope says from where), when the result went the wrong way and a correction through feedback is not enough. merge: merge the mission branch into the branch it started from. resolve_merge: after a final merge conflict, have an agent resolve conflicts in the mission worktree and leave it in review. keep_branch: close the mission and keep its branch for a pull request. discard: delete the branch and every change. redo, merge, keep_branch and discard drop work or change the user\'s repository: do them only when the user asked for it.',
     inputSchema: {
       type: 'object',
       properties: {
         mission_id: { type: 'string' },
-        action: { type: 'string', enum: ['resume', 'pause', 'stop', 'redo', 'merge', 'keep_branch', 'discard'] },
+        action: { type: 'string', enum: ['resume', 'pause', 'stop', 'redo', 'merge', 'resolve_merge', 'keep_branch', 'discard'] },
         scope: { type: 'string', enum: ['open', 'all', 'plan'], description: 'redo only. open: just the tasks that have begun and are not finished; what is done stays. all: every task of the same plan, from the project as it is now; what was handed over and not committed is taken out of the project folder first. plan: drop the plan too, and let the leader write a new one.' },
         note: { type: 'string', description: 'redo only: what went wrong last time and what to mind now; the whole team is told.' },
         request: { type: 'string', description: 'redo with scope plan: the goal in new words. Left out, the goal stays.' },
@@ -799,7 +800,9 @@ const handlers = {
       folder: (await call('GET', `/api/missions/${mission_id}`)).folder,
       next: checks.ok
         ? "The project's checks pass. Go on with what they do not cover (the app in the browser, your skills)."
-        : 'A check failed. Call feedback with the failing command and its output_tail.',
+        : mission.checks.results.some((r) => r.timedOut)
+          ? 'A check was stopped because it took too long: that says nothing about the result. Run the part of it that covers this change yourself in the folder, and tell the user the command needs a shorter form.'
+          : 'A check failed. Call feedback with the failing command and its output_tail.',
     };
   },
 
@@ -982,7 +985,7 @@ const handlers = {
   },
 
   async mission_action({ mission_id, action, scope, note, request }) {
-    const routes = { resume: 'start', pause: 'pause', stop: 'stop', redo: 'redo', merge: 'merge', keep_branch: 'keep', discard: 'discard' };
+    const routes = { resume: 'start', pause: 'pause', stop: 'stop', redo: 'redo', merge: 'merge', resolve_merge: 'resolve-merge', keep_branch: 'keep', discard: 'discard' };
     if (!routes[action]) throw new Error(`Unknown action ${action}.`);
     if (action === 'redo' && !scope) throw new Error('scope is required for redo: open, all or plan.');
     const mission = await call('POST', `/api/missions/${mission_id}/${routes[action]}`, action === 'redo' ? { scope, note, goal: request } : undefined);
