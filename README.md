@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="#how-it-works">How it works</a> ·
+  <a href="#how-to-use">How to use (UI / MCP / Skill)</a> ·
   <a href="#desktop-app-vs-workboard">Benchmarks</a> ·
   <a href="#providers">Providers</a> ·
   <a href="#architecture">Architecture</a>
@@ -91,19 +91,55 @@ Connect **at least one** under **Settings > Connections** (already-signed-in CLI
 | **ChatGPT** | ChatGPT subscription | `npm i -g @openai/codex` → `codex login` |
 | **DeepSeek** | API key (pay-per-token) | Needs Claude Code → paste key from [platform.deepseek.com](https://platform.deepseek.com/api_keys) (stored in OS keychain) |
 
+## How to use
+
+### 1. On the Workboard UI
+1. Click **Add project** and pick your repository folder.
+2. Describe the goal in the composer and pick a preset (**Economy / Balanced / Thorough**).
+3. Click **Assign** (leader splits into parallel tasks) or **Single task** (1 lean agent for small edits).
+4. Watch live steps on the workflow, answer any bell notifications, then review and **Commit**.
+
+### 2. Inside Claude Code (MCP)
+Let your Claude Desktop / CLI session delegate coding to the team while keeping its browser, skills, and MCP tools for testing:
+
+1. Open **Settings > App** → click **Install into Claude Code**.
+2. Reopen your Claude session.
+3. Ask naturally:
+   > *"Give this to the team: add an Excel export to the report page, then open the app and verify it."*
+4. **Loop:** Claude calls `delegate` → `wait` (wakes only when done or needing input) → tests the result with its own tools → sends follow-up fixes if needed.
+
+### 3. `/workboard` Skill (quick shortcut)
+1. Copy [`skill/workboard`](skill/workboard) into `~/.claude/skills/workboard`.
+2. Set your local Workboard path at the top of `SKILL.md`.
+3. Run `/workboard` to open the board beside chat, or `/workboard <what to build>` to open and assign immediately.
+
 ## Desktop App vs Workboard
 
-Summary from `npm run benchmark` (real Workboard orchestration + calibrated Claude Code profiles: 25K full desktop vs 9K lean worker / 6K leader, ~4s/turn):
+Measured with `npm run benchmark` (real Workboard orchestration + calibrated Claude Code profiles: 25K full desktop vs 9K lean worker / 6K leader, ~4s/turn):
 
-| Workload | Best Mode | Total Tokens vs Desktop | Wall Time vs Desktop | Why |
-|---|---|---:|---:|---|
-| **Small** (1 task, 4 turns) | Desktop App or Single task | **-50%** (Single) | +24% (+3.8s git) | Desktop is quickest for tiny 1-file tweaks; Single task halves tokens |
-| **Medium** (3 tasks, 15 turns) | **Workboard Team** (3 agents) | **-57%** (310K vs 726K) | **-28%** (43s vs 60s) | Short isolated contexts + parallel worktrees |
-| **Large** (6 tasks, 36 turns) | **Workboard Team** (4 agents) | **-74%** (736K vs 2,876K) | **-50%** (72s vs 144s) | Avoids $O(N^2)$ context growth + 4× parallel execution |
+### Side-by-side comparison
 
-- **Use Desktop App** for quick 1-file edits, Q&A, or interactive browser/MCP debugging.
-- **Use Workboard Single task** for small clear changes when you want ~50% lower token cost + clean git rollback.
-- **Use Workboard Team** for multi-file features, refactors, and parallel frontend/backend/test work.
+| Workload | Desktop App (1 session) | Workboard Single (1 agent) | Workboard Team (parallel) | Verdict |
+|---|---|---|---|---|
+| **Small**<br>1 task · 4 turns | **128K** tok · **16s** | **64K** tok · **20s**<br>🟢 `-50% tok` · `+4s` | 87K tok · 28s<br>🟡 `-32% tok` · `+12s` | **Desktop** for speed<br>**Single** for ½ tokens |
+| **Medium**<br>3 tasks · 15 turns | **726K** tok · **60s** | 486K tok · 64s<br>🟡 `-33% tok` · `+4s` | **310K** tok · **43s** *(3 agents)*<br>🟢 **`-57% tok` · `-28% time`** | **Workboard Team** wins both |
+| **Large**<br>6 tasks · 36 turns | **2,876K** tok · **144s** | 2,300K tok · 149s<br>🟡 `-20% tok` · `+5s` | **736K** tok · **72s** *(4 agents)*<br>🟢 **`-74% tok` · `2× faster`** | **Workboard Team** wins big |
+
+### Visual scale (Large workload: 6 tasks, 36 turns)
+
+```text
+Tokens (lower is better)
+Desktop App (full, 1 session)   ████████████████████  2,876K
+Workboard Single (lean, 1 ag.)  ████████████████      2,300K  (-20%)
+Workboard Team (4 agents)       █████                   736K  (-74%)
+
+Wall time (lower is better)
+Desktop App (sequential)        ████████████████████    144s
+Workboard Single (sequential)   █████████████████████   149s  (+3%)
+Workboard Team (4 parallel)     ██████████               72s  (-50%, 2× faster)
+```
+
+> **Why?** In one long Desktop session, re-sent history grows quadratically ($O(N^2)$) on top of ~25K tool overhead per turn. Workboard Team keeps each worker's context short, shares the `WORKER_SYSTEM` prompt cache, and executes in parallel worktrees.
 
 <details>
 <summary>Full benchmark table & real Claude Code sample run</summary>

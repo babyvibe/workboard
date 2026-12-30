@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="#chạy-nhanh">Chạy nhanh</a> ·
-  <a href="#cách-hoạt-động">Cách hoạt động</a> ·
+  <a href="#cách-dùng">Cách dùng (UI / MCP / Skill)</a> ·
   <a href="#app-desktop-vs-workboard">Hiệu năng</a> ·
   <a href="#kết-nối-nhà-cung-cấp">Nhà cung cấp</a> ·
   <a href="#kiến-trúc-hệ-thống">Kiến trúc</a>
@@ -91,19 +91,55 @@ Chỉ cần **ít nhất 1 bên** ở **Cài đặt > Kết nối** (CLI đã đ
 | **ChatGPT** | Gói ChatGPT | `npm i -g @openai/codex` → `codex login` |
 | **DeepSeek** | Khoá API (theo token) | Cần Claude Code → dán khoá từ [platform.deepseek.com](https://platform.deepseek.com/api_keys) (lưu trong kho khoá HĐH) |
 
+## Cách dùng
+
+### 1. Dùng trực tiếp trên giao diện Workboard
+1. Bấm **Thêm dự án** và chọn thư mục mã nguồn.
+2. Nhập mục tiêu vào ô giao việc, chọn nhanh chế độ (**Tiết kiệm / Cân bằng / Kỹ**).
+3. Bấm **Giao việc** (trưởng nhóm chia thành nhiều việc song song) hoặc **Một việc** (1 agent gọn cho sửa nhỏ).
+4. Theo dõi trực tiếp trên workflow, xử lý thông báo ở biểu tượng chuông, rồi xem diff và bấm **Commit**.
+
+### 2. Dùng ngay trong Claude Code qua MCP
+Để phiên chat Claude Desktop / CLI giao code cho đội Workboard, còn Claude giữ trình duyệt, skill và MCP của nó để tự kiểm thử:
+
+1. Mở **Cài đặt > Ứng dụng** → bấm **Cài vào Claude Code**.
+2. Mở lại phiên Claude Code.
+3. Nhắn tự nhiên trong khung chat:
+   > *"Giao việc này cho đội: thêm xuất Excel cho trang báo cáo, xong thì mở app kiểm tra giúp tôi."*
+4. **Vòng lặp:** Claude gọi `delegate` → `wait` (chỉ trả về khi xong hoặc cần bạn) → tự chạy thử kết quả → gửi lại yêu cầu sửa nếu còn lỗi.
+
+### 3. Dùng lệnh nhanh `/workboard` (Skill)
+1. Chép thư mục [`skill/workboard`](skill/workboard) vào `~/.claude/skills/workboard`.
+2. Sửa đường dẫn thư mục Workboard của bạn ở đầu tệp `SKILL.md`.
+3. Gõ `/workboard` để mở bảng cạnh khung chat, hoặc `/workboard <việc cần làm>` để mở và giao việc luôn.
+
 ## App Desktop vs Workboard
 
-Tóm tắt từ `npm run benchmark` (điều phối & git worktree thật của Workboard + hồ sơ token Claude Code đã đo: 25K Desktop đầy đủ vs 9K agent gọn / 6K trưởng nhóm, ~4 giây/lượt):
+Đo bằng `npm run benchmark` (điều phối & git worktree thật của Workboard + hồ sơ token Claude Code đã đo: 25K Desktop đầy đủ vs 9K agent gọn / 6K trưởng nhóm, ~4 giây/lượt):
 
-| Cỡ việc | Nên chọn | Tổng token vs Desktop | Thời gian vs Desktop | Lý do |
-|---|---|---:|---:|---|
-| **Nhỏ** (1 việc, 4 lượt) | App Desktop hoặc Một việc | **-50%** (Một việc) | +24% (+3.8s git) | Desktop nhanh nhất cho sửa lẻ 1 tệp; Một việc giảm nửa token |
-| **Vừa** (3 việc, 15 lượt) | **Workboard Đội** (3 agent) | **-57%** (310K vs 726K) | **-28%** (43s vs 60s) | Ngữ cảnh ngắn độc lập + chạy song song |
-| **Lớn** (6 việc, 36 lượt) | **Workboard Đội** (4 agent) | **-74%** (736K vs 2,876K) | **-50%** (72s vs 144s) | Tránh phình ngữ cảnh $O(N^2)$ + chạy 4 luồng song song |
+### So sánh trực tiếp
 
-- **Dùng App Desktop** khi sửa nhanh 1 tệp, hỏi đáp thăm dò hoặc gỡ lỗi giao diện cần trình duyệt/MCP trực tiếp.
-- **Dùng Workboard — Một việc** cho việc nhỏ rõ ràng khi muốn giảm ~50% token và tách nhánh git sạch.
-- **Dùng Workboard — Đội** cho tính năng nhiều tệp, refactor lớn, làm song song frontend/backend/test.
+| Cỡ việc | App Desktop (1 phiên) | Workboard Một việc (1 agent) | Workboard Đội (song song) | Khuyến nghị |
+|---|---|---|---|---|
+| **Nhỏ**<br>1 việc · 4 lượt | **128K** tok · **16s** | **64K** tok · **20s**<br>🟢 `-50% tok` · `+4s` | 87K tok · 28s<br>🟡 `-32% tok` · `+12s` | **Desktop** nếu cần nhanh<br>**Một việc** để giảm nửa token |
+| **Vừa**<br>3 việc · 15 lượt | **726K** tok · **60s** | 486K tok · 64s<br>🟡 `-33% tok` · `+4s` | **310K** tok · **43s** *(3 agent)*<br>🟢 **`-57% tok` · `-28% thời gian`** | **Workboard Đội** thắng cả hai |
+| **Lớn**<br>6 việc · 36 lượt | **2,876K** tok · **144s** | 2,300K tok · 149s<br>🟡 `-20% tok` · `+5s` | **736K** tok · **72s** *(4 agent)*<br>🟢 **`-74% tok` · `nhanh gấp 2×`** | **Workboard Đội** vượt trội |
+
+### Biểu đồ trực quan (Việc lớn: 6 việc, 36 lượt)
+
+```text
+Tổng token (càng thấp càng tốt)
+App Desktop (đầy đủ, 1 phiên)   ████████████████████  2,876K
+Workboard Một việc (gọn, 1 ag.) ████████████████      2,300K  (-20%)
+Workboard Đội (4 agent)         █████                   736K  (-74%)
+
+Thời gian chạy (càng thấp càng tốt)
+App Desktop (tuần tự)           ████████████████████    144s
+Workboard Một việc (tuần tự)    █████████████████████   149s  (+3%)
+Workboard Đội (4 song song)     ██████████               72s  (-50%, nhanh gấp 2×)
+```
+
+> **Vì sao?** Trong một phiên Desktop dài, lịch sử gửi lại tăng theo bình phương ($O(N^2)$) cộng thêm ~25K token công cụ mỗi lượt. Workboard Đội giữ ngữ cảnh mỗi agent ngắn, dùng chung cache `WORKER_SYSTEM` và chạy song song trên các git worktree riêng.
 
 <details>
 <summary>Bảng số liệu đo chi tiết & lượt chạy thật trên Claude Code</summary>
