@@ -19,6 +19,7 @@
 <p align="center">
   <a href="#chạy-nhanh">Chạy nhanh</a> ·
   <a href="#cách-dùng">Cách dùng (UI / MCP / Skill)</a> ·
+  <a href="#giá-trị-thực-tế-cho-developer">Giá trị thực tế</a> ·
   <a href="#app-desktop-vs-workboard">Hiệu năng</a> ·
   <a href="#kết-nối-nhà-cung-cấp">Nhà cung cấp</a> ·
   <a href="#kiến-trúc-hệ-thống">Kiến trúc</a>
@@ -165,15 +166,75 @@ Lượt chạy thật với Claude Code (2 hàm + test + tài liệu): App Deskt
 | **Làm lại từ điểm tuỳ chọn** | **Điều phối & hạn mức** |
 | ![Làm lại](docs/images/lam-lai.png) | ![Điều phối](docs/images/dieu-phoi.png) |
 
-## Tính năng & An toàn
+## Giá trị thực tế cho Developer
 
-| Nhóm | Tính năng chính |
+Thay vì chỉ liệt kê tính năng, phần dưới giải thích từng nhóm **giải quyết vấn đề nào**, **thay đổi quy trình làm việc ra sao** và **mang lại lợi ích gì** khi bạn dùng nhiều AI agent cùng lúc.
+
+### 1. Điều phối AI & Tự động hóa lập trình
+
+| Tính năng | Giá trị thực tế đối với Developer |
 |---|---|
-| **Điều phối & chi phí** | Chế độ 1 chạm **Tiết kiệm / Cân bằng / Kỹ**; trần token cả nhiệm vụ; bảng thống kê theo việc được duyệt (token & chi phí/việc); hồ sơ Codex gọn. |
-| **Chất lượng** | Kiểm tra so với baseline (tách lỗi có sẵn khỏi lỗi mới); kiểm tra nhanh sau từng việc; soát theo rủi ro đường dẫn nhạy cảm; dừng sớm khi lỗi lặp lại; giữ nguyên nhân lỗi đầu tiên trong log. |
-| **Độ tin cậy** | Cảnh báo agent treo; nút **Giao agent gộp xung đột**; ghi nhớ cấp dự án kèm dấu Git SHA; chốt sẵn hợp đồng API trong kế hoạch. |
-| **An toàn** | Chỉ nghe `127.0.0.1`; khoá DeepSeek lưu trong kho khoá HĐH (DPAPI / macOS Keychain / `secret-tool`); lọc biến môi trường nhạy cảm; chọn chế độ chia sẻ `.env` (`copy` / `example` / `none`); chặn sửa ngoài phạm vi luồng; chặn `git push`/PR. |
-| **Claude MCP** | Bấm **Cài đặt > Ứng dụng > Cài vào Claude Code** để giao việc thẳng từ khung chat Claude (`delegate` / `wait`). Chép [`skill/workboard`](skill/workboard) vào `~/.claude/skills/` để dùng `/workboard`. |
+| **Điều phối đa agent** | Giao một mục tiêu lớn thay vì liên tục nhắc từng AI. Hệ thống tự phân tích, chia việc và điều phối; bạn chuyển từ gõ lệnh thủ công sang giám sát và quyết định kỹ thuật. |
+| **Đa nhà cung cấp** | Kết hợp Claude Code, Google Antigravity, ChatGPT Codex và DeepSeek trên cùng một bảng, giảm phụ thuộc vào năng lực hay trạng thái của một hãng duy nhất. |
+| **Tự động chia nhỏ việc** | Biến yêu cầu phức tạp thành các việc nhỏ kèm hợp đồng API chốt sẵn, hạn chế AI bỏ sót yêu cầu, làm sai phạm vi hoặc nhồi quá nhiều ngữ cảnh vào một phiên. |
+| **Định tuyến model thông minh** | Việc khó (kiến trúc, điều phối) giao model mạnh; việc nhẹ (test, sửa nhỏ, tài liệu) giao model tiết kiệm hơn. Hỗ trợ chế độ 1 chạm **Tiết kiệm / Cân bằng / Kỹ**. |
+| **Chạy song song & giới hạn linh hoạt** | Các phần độc lập (như backend/frontend) chạy đồng thời, không phải chờ nối tiếp. Chỉnh số agent chạy cùng lúc từ **1 đến 50** (mặc định 2) để cân bằng tốc độ, tài nguyên máy và hạn mức. |
+| **Chế độ Một việc** | Với sửa bug nhỏ, chỉnh giao diện hoặc thêm validation, giao thẳng 1 agent gọn thay vì bật cả quy trình lập kế hoạch — nhanh hơn và tránh tốn token thừa. |
+| **Tự chuyển khi hết hạn mức** | Khi một bên chạm trần quota, việc phù hợp tự chuyển sang nhà cung cấp còn trống (vẫn tuân thủ hạn mức từng nền tảng), tránh dự án đứng giữa chừng. |
+
+### 2. Quản lý mã nguồn & Hạn chế xung đột
+
+Đây là nhóm giá trị cốt lõi khi chuyển từ **1 AI** sang **nhiều AI cùng sửa một repo**:
+
+```mermaid
+flowchart LR
+  subgraph NoWT["Không có Git Worktree"]
+    A1["Agent 1"] & A2["Agent 2"] & A3["Agent 3"] --> Direct["Ghi thẳng chung 1 thư mục<br/>⚠️ Nguy cơ ghi đè & xung đột"]
+  end
+  subgraph WithWT["Có Git Worktree (Workboard)"]
+    B1["Agent 1<br/>worktree riêng"] & B2["Agent 2<br/>worktree riêng"] & B3["Agent 3<br/>worktree riêng"] --> Merge["Soát diff & gộp có kiểm soát<br/>✅ Thư mục dự án (chưa commit)"]
+  end
+```
+
+| Tính năng | Giá trị thực tế đối với Developer |
+|---|---|
+| **Cô lập bằng Git Worktree** | Mỗi agent làm trên một nhánh và thư mục riêng (hỗ trợ cả shadow git cho thư mục chưa dùng git). Agent làm tính năng mới không ghi đè thay đổi của agent đang sửa lỗi. |
+| **Cô lập phạm vi tệp** | Khai báo trước tệp sở hữu (`claims`) và chặn sửa ngoài phạm vi luồng để AI không tự ý chạm vào module không liên quan; có nút **Giao agent gộp xung đột** khi đụng độ merge. |
+| **Chặn `git push` mặc định** | Thay đổi luôn vào dự án ở dạng **chưa commit**; chặn hoàn toàn `git push`, tạo PR và release ở mọi agent. Bạn giữ quyền quyết định cuối cùng trước khi đẩy code lên remote. |
+| **Khôi phục & làm lại có chọn lọc** | Làm sai hướng thì quay lại/làm lại trong phạm vi được hỗ trợ thay vì dò sửa thủ công từng dòng; việc lỗi có thể chạy lại riêng mà không bắt cả đội làm lại từ đầu. |
+| **Bảo mật cục bộ** | Chỉ nghe `127.0.0.1`; khoá DeepSeek lưu trong kho khoá HĐH (DPAPI / macOS Keychain / `secret-tool`); lọc biến môi trường nhạy cảm và chọn cách chia sẻ `.env` (`copy` / `example` / `none`). |
+
+### 3. Kiểm soát chất lượng mã nguồn
+
+| Tính năng | Giá trị thực tế đối với Developer |
+|---|---|
+| **Soát code & kiểm tra theo baseline** | Thêm lớp soát sau khi agent làm xong (đặc biệt siết chặt với đường dẫn nhạy cảm); so sánh kiểm tra với baseline để tách rõ **lỗi có sẵn** và **lỗi mới phát sinh**, giữ nguyên nhân lỗi đầu tiên trong log và dừng sớm khi lặp lỗi. |
+| **Vòng lặp soát & sửa tự động** | Khi phát hiện lỗi hoặc thiếu sót, hệ thống tự gửi phản hồi lại cho agent sửa — bạn không phải copy kết quả review qua lại giữa nhiều cửa sổ. |
+| **Con người quyết định cuối** | Giữ kiểm soát kiến trúc, nghiệp vụ và chất lượng sản phẩm trên các thay đổi quan trọng thay vì phó mặc hoàn toàn cho AI. |
+| **Duyệt lệnh trước khi chạy** | Kiểm soát các lệnh agent muốn thực thi (chạy script, cài gói, thao tác ảnh hưởng môi trường máy) trước khi cho phép. |
+| **Điều chỉnh hướng trực tiếp** | Thấy agent hiểu sai hoặc đi lệch hướng, bạn nhắn bẻ lái ngay giữa lượt chạy để tránh tốn thêm thời gian và token cho phương án sai. |
+
+### 4. Tối ưu chi phí, token & hạn mức AI
+
+| Tính năng | Giá trị thực tế đối với Developer |
+|---|---|
+| **Tận dụng gói thuê bao sẵn có** | Kết nối qua CLI chính thức và phương thức được nhà cung cấp cho phép, giảm nhu cầu mua thêm API rời (tuân theo điều khoản từng hãng). |
+| **Theo dõi hạn mức & chi phí** | Xem mức tiêu thụ 5 giờ/tuần, đặt **trần token cả nhiệm vụ** và theo dõi sổ thống kê **token/chi phí trên mỗi việc được duyệt** để phân bổ ngân sách hợp lý. |
+| **Chế độ Tiết kiệm Claude** | Dành Claude cho việc khó và vai trò trưởng nhóm; chuyển các việc vừa và nhẹ sang model/nhà cung cấp khác để tối ưu ngân sách. |
+| **Phân tán tải & hồ sơ gọn** | Chia việc qua nhiều hãng thay vì dồn hết vào một model; hồ sơ worker gọn (~9K token/bước trên Claude, hỗ trợ hồ sơ Codex gọn) và dùng chung prompt cache giúp giảm mạnh token. |
+| **Thử lại đúng việc hỏng** | Chỉ tiêu thêm token cho việc cần chạy lại (`Làm lại phần chưa xong`), rất giá trị với workflow nhiều bước. |
+| **Chế độ Demo** | Chạy `npm run demo` để làm quen giao diện và quy trình điều phối trước khi kết nối tài khoản thật — không tốn token, không rủi ro. |
+
+### 5. Quản lý tiến độ & Trải nghiệm Developer
+
+| Tính năng | Giá trị thực tế đối với Developer |
+|---|---|
+| **Không gian làm việc tập trung** | Gom mọi phiên AI vào một bảng duy nhất thay vì mở hàng chục terminal, giảm hẳn việc chuyển đổi ngữ cảnh. |
+| **Workflow trực quan** | Nhìn ngay toàn cảnh nhiệm vụ đang ở giai đoạn nào, việc nào đang chạy, việc nào bị chặn phụ thuộc hoặc cần bạn xử lý. |
+| **Theo dõi trạng thái & cảnh báo treo** | Nắm rõ agent đang làm, xong hay lỗi kèm **cảnh báo agent im lặng/treo** mà không phải mở từng cửa sổ kiểm tra. |
+| **Quản lý nhiệm vụ & ghi nhớ dự án** | Gom mọi việc thuộc cùng mục tiêu vào một luồng thống nhất, kèm ghi nhớ cấp dự án có dấu Git SHA để nhận biết thông tin cũ. |
+| **Can thiệp ở mức từng việc** | Dừng, chạy lại, sửa yêu cầu hoặc trao đổi riêng với một việc gặp vấn đề thay vì phải can thiệp vào cả đội. |
+| **Tích hợp Claude Code (MCP & Skill)** | Cài từ **Cài đặt > Ứng dụng** để giao việc trực tiếp từ chat Claude (`delegate` / `wait`), hoặc chép [`skill/workboard`](skill/workboard) vào `~/.claude/skills/` để dùng lệnh `/workboard`. |
 
 ## Kiến trúc hệ thống
 

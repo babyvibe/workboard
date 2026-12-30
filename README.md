@@ -19,6 +19,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#how-to-use">How to use (UI / MCP / Skill)</a> ·
+  <a href="#practical-value-for-developers">Why it helps</a> ·
   <a href="#desktop-app-vs-workboard">Benchmarks</a> ·
   <a href="#providers">Providers</a> ·
   <a href="#architecture">Architecture</a>
@@ -165,15 +166,75 @@ Real-world Claude Code run (2 functions + tests + docs): Desktop App **445K tota
 | **Redo Controls** | **Routing & Overflow Thresholds** |
 | ![Redo dialog](docs/images/en/redo-dialog.png) | ![Routing settings](docs/images/en/routing.png) |
 
-## Key Features & Safety
+## Practical Value for Developers
 
-| Area | Capabilities |
+Rather than just listing features, here is **which developer problem** each group solves, **how it changes your workflow**, and **what practical benefit** it delivers when working with multiple AI agents at once.
+
+### 1. AI Orchestration & Coding Automation
+
+| Feature | Practical value for developers |
 |---|---|
-| **Controls** | One-click **Economy / Balanced / Thorough** presets; per-mission token cap; approved-task ledger (tokens & cost per approved task); lean Codex profile. |
-| **Quality** | Baseline-aware project checks (separates pre-existing failures from new regressions); optional per-task quick checks; risk-based review for sensitive paths; repeated-error loop stop; first-error log retention. |
-| **Reliability** | Stall detection for silent agents; one-click **Ask agent to resolve conflicts** on merge conflicts; project-wide memory with Git SHA staleness badges; pinned API contracts in plans. |
-| **Security** | Localhost `127.0.0.1` only; DeepSeek key in OS keychain (DPAPI / macOS Keychain / `secret-tool`); sensitive env vars stripped from agents; configurable `.env` sharing (`copy` / `example` / `none`); thread path scope guard; `git push`/PR blocked. |
-| **Claude MCP** | Click **Settings > App > Install into Claude Code** to delegate tasks straight from Claude chat (`delegate` / `wait` loop). Copy [`skill/workboard`](skill/workboard) to `~/.claude/skills/` for `/workboard`. |
+| **Multi-agent orchestration** | Hand over one large goal instead of micromanaging each AI. The leader analyzes, splits, and coordinates the work — shifting you from manual prompting to technical oversight. |
+| **Multi-provider integration** | Combine Claude Code, Google Antigravity, ChatGPT Codex, and DeepSeek in one workspace so you never depend on a single provider's limits, strengths, or uptime. |
+| **Automatic task decomposition** | Breaks complex goals into small, verifiable tasks with pinned API contracts, reducing missed requirements, scope drift, and overloaded contexts. |
+| **Smart model routing** | Sends hard work (architecture, planning) to stronger models and lighter work (tests, small fixes, docs) to cheaper ones. Includes one-click **Economy / Balanced / Thorough** presets. |
+| **Parallel execution & adjustable concurrency** | Run independent parts (e.g. backend and frontend) concurrently instead of sequentially. Scale active agents from **1 to 50** (default 2) to balance speed, local resources, and quota. |
+| **Single task mode** | For quick bug fixes, UI tweaks, or validations, dispatch one lean agent directly instead of paying for full planning and orchestration overhead. |
+| **Provider fallback** | When one provider hits its quota limit, eligible tasks automatically shift to another available provider (respecting each platform's own limits) so progress doesn't stall. |
+
+### 2. Source Code Management & Conflict Prevention
+
+The highest-value layer when moving from **one AI** to **a team of AIs editing the same repository**:
+
+```mermaid
+flowchart LR
+  subgraph NoWT["Without Git Worktree"]
+    A1["Agent 1"] & A2["Agent 2"] & A3["Agent 3"] --> Direct["Direct edits in 1 folder<br/>⚠️ Overwrite & conflict risk"]
+  end
+  subgraph WithWT["With Git Worktree (Workboard)"]
+    B1["Agent 1<br/>isolated worktree"] & B2["Agent 2<br/>isolated worktree"] & B3["Agent 3<br/>isolated worktree"] --> Merge["Review & controlled merge<br/>✅ Your repo (uncommitted)"]
+  end
+```
+
+| Feature | Practical value for developers |
+|---|---|
+| **Git worktree isolation** | Each agent works in its own branch and directory (with shadow git support for non-git folders). A feature agent never overwrites a bug-fix agent's changes. |
+| **Task & scope isolation** | Upfront file-ownership claims and thread path guards keep agents inside their assigned area instead of touching unrelated modules. Includes one-click **Ask agent to resolve conflicts** on merge conflicts. |
+| **Git push protection** | Changes land **uncommitted**; `git push`, PR creation, and releases are blocked for all agents. You decide when code leaves your machine. |
+| **Rollback & selective retry** | Undo or redo supported changes when an approach goes wrong instead of manually untangling diffs, and retry a single failed task without restarting the whole team. |
+| **Local-first security** | Bound to `127.0.0.1` only; DeepSeek keys stored in OS keychain (DPAPI / macOS Keychain / `secret-tool`); sensitive env vars stripped; configurable `.env` sharing (`copy` / `example` / `none`). |
+
+### 3. Code Quality & Control
+
+| Feature | Practical value for developers |
+|---|---|
+| **AI code review & baseline-aware checks** | Adds a post-task review layer (with stricter risk review for sensitive paths), compares checks against a baseline to separate **pre-existing failures** from **new regressions**, retains the first root-cause error in logs, and stops repeated-error loops early. |
+| **Review & fix loop** | Sends review feedback straight back to the agent automatically — no copying review notes across windows. |
+| **Human-in-the-loop** | You keep final authority over architecture, business logic, and important changes while still benefiting from AI speed. |
+| **Command approval** | Gate shell commands (scripts, package installs, environment-altering actions) before an agent executes them locally. |
+| **Live steering** | Redirect an agent mid-turn the moment you spot a misunderstanding, saving both time and wasted tokens. |
+
+### 4. Cost, Token & Quota Optimization
+
+| Feature | Practical value for developers |
+|---|---|
+| **Subscription integration** | Reuses existing AI subscriptions through official, provider-permitted CLI flows, reducing the need for separate API spend (subject to each provider's terms). |
+| **Quota monitoring & budget ledger** | Tracks usage windows, enforces a **per-mission token cap**, and logs **tokens & cost per approved task** so simple work doesn't drain quota needed for hard problems. |
+| **Claude saving mode** | Reserves Claude for complex tasks and leadership while routing suitable work to other models/providers to stretch your budget. |
+| **Multi-model distribution & lean profiles** | Spreads workload across providers; the lean worker profile (~9K tokens/step on Claude, plus lean Codex profile) and shared prompt cache cut token overhead sharply. |
+| **Selective task retry** | Spends extra tokens only on the failed task, especially valuable in long multi-step workflows. |
+| **Demo mode** | Run `npm run demo` to explore the UI and orchestration workflow before connecting real accounts — zero tokens, zero risk. |
+
+### 5. Progress Tracking & Developer Experience
+
+| Feature | Practical value for developers |
+|---|---|
+| **Centralized workspace** | Replace dozens of scattered terminals with one board to dispatch, observe, and manage every agent — minimizing context switching. |
+| **Visual workflow** | See at a glance which stage a mission is in, what is running, what is blocked by dependencies, and what needs your attention. |
+| **Agent status tracking & stall detection** | Monitor active, completed, and failed agents with automatic **stall alerts** for silent agents without checking terminals one by one. |
+| **Centralized task management & memory** | Keep all tasks for a goal in one thread, backed by project-wide memory with Git SHA staleness badges. |
+| **Task-level control** | Stop, retry, edit instructions, or chat with a single problematic task instead of disrupting the whole team. |
+| **Claude Code MCP & skill** | Click **Settings > App > Install into Claude Code** to delegate right from Claude chat (`delegate` / `wait`), or copy [`skill/workboard`](skill/workboard) to `~/.claude/skills/` for `/workboard`. |
 
 ## Architecture
 
