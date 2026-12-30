@@ -93,6 +93,8 @@ Chỉ cần **ít nhất 1 bên** ở **Cài đặt > Kết nối** (CLI đã đ
 
 ## Cách dùng
 
+> **💡 Khuyên dùng để tiết kiệm token nhất:** Lên kế hoạch hoàn chỉnh (kiến trúc, danh sách tệp, yêu cầu chi tiết) trước bằng **Claude**, **ChatGPT (GPT)** hoặc **Google Antigravity**, sau đó dùng skill `/workboard` (hoặc MCP) giao thẳng bản kế hoạch cho Workboard thực thi. Nhờ không tốn lượt dò tìm qua lại, Workboard chia việc song song ngay với hồ sơ gọn và tiết kiệm token tối đa.
+
 ### 1. Dùng trực tiếp trên giao diện Workboard
 1. Bấm **Thêm dự án** và chọn thư mục mã nguồn.
 2. Nhập mục tiêu vào ô giao việc, chọn nhanh chế độ (**Tiết kiệm / Cân bằng / Kỹ**).

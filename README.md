@@ -93,6 +93,8 @@ Connect **at least one** under **Settings > Connections** (already-signed-in CLI
 
 ## How to use
 
+> **💡 Recommended for lowest token cost:** Plan the full architecture, files, and edge cases first in **Claude**, **ChatGPT (GPT)**, or **Google Antigravity**, then hand the finished plan to Workboard via the `/workboard` skill or MCP. Skipping back-and-forth discovery lets Workboard dispatch lean parallel workers immediately with minimal tokens.
+
 ### 1. On the Workboard UI
 1. Click **Add project** and pick your repository folder.
 2. Describe the goal in the composer and pick a preset (**Economy / Balanced / Thorough**).
