@@ -33,6 +33,12 @@
 
 ---
 
+> [!NOTE]
+> Workboard is a **local-first** orchestrator that drives official coding CLIs installed on your machine — **Claude Code**, **Antigravity CLI (`agy`)**, and **Codex CLI (`codex`)** — alongside **DeepSeek's API**. The server listens on `127.0.0.1` only, sends no telemetry, stores DeepSeek keys in the OS keychain, isolates tasks in git worktrees, blocks `git push`/PR creation for agents, and lands changes uncommitted for your review (see [Key Features & Safety](#key-features--safety)).
+
+> [!WARNING]
+> **Account, Quota & Local Execution Risks:** Workboard is an independent, unofficial tool and is not affiliated with, endorsed by, or supported by Anthropic, Google, OpenAI, or DeepSeek, whose CLIs and terms can change at any time. Running automated parallel agents or switching across multiple subscription accounts may exhaust quotas quickly, incur API charges (DeepSeek), or trigger rate limits, verification, temporary restrictions, or account suspension under a provider's Terms of Service. In addition, agents edit local files and can run shell commands outside a full OS container/sandbox — always review diffs before committing, keep git backups, avoid "Auto-allow" on untrusted repositories, and configure token caps. Workboard and its contributors are not responsible for account restrictions, billing/quota overruns, unintended code changes, or data loss. Use only accounts you own or are authorized to use. **Use at your own risk.**
+
 ## Why Workboard
 
 - **4 providers, 1 board** — Auto-failover across **Claude, Google, ChatGPT, and DeepSeek** using your existing subscriptions (multi-account supported).

@@ -33,6 +33,12 @@
 
 ---
 
+> [!NOTE]
+> Workboard là trình điều phối **local-first** chạy trên máy bạn thông qua các CLI chính thức đã cài sẵn — **Claude Code**, **Antigravity CLI (`agy`)**, **Codex CLI (`codex`)** — và **API của DeepSeek**. Máy chủ chỉ nghe trên `127.0.0.1`, không gửi telemetry, lưu khoá DeepSeek trong kho khoá của hệ điều hành, tách từng việc trên git worktree riêng, chặn `git push`/tạo PR ở mọi agent và đưa thay đổi về dạng chưa commit để bạn tự duyệt (xem [Tính năng & An toàn](#tính-năng--an-toàn)).
+
+> [!WARNING]
+> **Rủi ro tài khoản, hạn mức & thực thi cục bộ:** Workboard là công cụ độc lập, không chính thức — không liên kết, không được bảo trợ và không được Anthropic, Google, OpenAI hay DeepSeek chấp thuận; các hãng có thể thay đổi CLI hoặc điều khoản bất kỳ lúc nào. Việc chạy nhiều agent song song tự động hoặc chuyển đổi nhiều tài khoản gói thuê bao có thể làm cạn hạn mức nhanh, phát sinh chi phí API (DeepSeek), hoặc dẫn đến giới hạn tốc độ, yêu cầu xác minh, tạm khoá hay khoá tài khoản theo điều khoản của từng nhà cung cấp. Ngoài ra, agent có thể sửa tệp cục bộ và chạy lệnh shell (chưa nằm trong container/sandbox đầy đủ cấp HĐH) — hãy luôn xem diff trước khi commit, sao lưu git, không bật "Tự cho phép" với repo không tin cậy và đặt trần token. Workboard và những người đóng góp không chịu trách nhiệm cho việc tài khoản bị hạn chế, chi phí/hạn mức phát sinh, mã nguồn bị sửa ngoài ý muốn hay mất dữ liệu. Chỉ dùng tài khoản bạn sở hữu hoặc được phép sử dụng. **Bạn tự chịu rủi ro.**
+
 ## Điểm nổi bật
 
 - **4 nhà cung cấp, 1 bảng** — Tự động chuyển việc giữa **Claude, Google, ChatGPT và DeepSeek** bằng gói thuê bao sẵn có (hỗ trợ nhiều tài khoản).
